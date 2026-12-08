@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# ha-workbench command line. Claude Code puts a plugin's bin/ on PATH; elsewhere call it by full path
+# or symlink it into your PATH.
+set -euo pipefail
+src="${BASH_SOURCE[0]}"
+while [ -L "$src" ]; do
+  dir="$(cd -P "$(dirname "$src")" && pwd)"
+  src="$(readlink "$src")"
+  case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+done
+here="$(cd -P "$(dirname "$src")" && pwd)"
+scripts="$here/../scripts"
+need_uv() {
+  command -v uv >/dev/null 2>&1 || { echo "ha-wb $1 needs uv (https://docs.astral.sh/uv/)" >&2; exit 127; }
+}
+
+cmd="${1:-help}"
+[ $# -gt 0 ] && shift
+case "$cmd" in
+  state|stats|tools) exec python3 "$scripts/haclient.py" "$cmd" "$@" ;;
+  mirror)            need_uv mirror; exec uv run --quiet --script "$scripts/mirror.py" "$@" ;;
+  inventory)         exec python3 "$scripts/inventory.py" "$@" ;;
+  note)              exec python3 "$scripts/notes.py" "$@" ;;
+  screenshot)        need_uv screenshot; exec uv run --quiet --script "$scripts/screenshot.py" "$@" ;;
+  approve)           exec python3 "$scripts/guard.py" approve "$@" ;;
+  init)              exec python3 "$scripts/init.py" "$@" ;;
+  help|-h|--help)
+    cat <<'USAGE'
+ha-wb <command> [args]
+
+  state ENTITY... [--attrs a,b]           current states, one line each
+  stats ENTITY [--type change] [--start 7d] [--period day]
+                                          long-term statistics, one line per period
+  tools                                   tool names of the ha-mcp server
+  mirror [--check] [KIND|automation.ID]   pull HA objects into the mirror folder
+  inventory                               regenerate the inventory folder
+  note log "Text" | todo "Section" "Text" | done "Start" ["Text"]
+                                          changelog and backlog
+  screenshot URL_PATH [--view V] [--mobile] [--dark] [--element SEL]
+                                          PNG of a dashboard, prints the path
+  approve ID...                           allow one guarded call (Codex)
+  init                                    set up the current folder as a workbench project
+USAGE
+    ;;
+  *) echo "ha-wb: unknown command '$cmd' (see ha-wb help)" >&2; exit 2 ;;
+esac

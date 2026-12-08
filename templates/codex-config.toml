@@ -1,0 +1,11 @@
+# Add to ~/.codex/config.toml next to your ha-mcp server entry (here named home-assistant).
+# Codex hooks cannot show an approval prompt, so let Codex itself prompt before service calls.
+
+[mcp_servers.home-assistant.tools.ha_call_service]
+approval_mode = "prompt"
+
+[mcp_servers.home-assistant.tools.ha_bulk_control]
+approval_mode = "prompt"
+
+[mcp_servers.home-assistant.tools.ha_manage_backup]
+approval_mode = "prompt"

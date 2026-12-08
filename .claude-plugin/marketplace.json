@@ -1,0 +1,12 @@
+{
+  "name": "ha-workbench",
+  "description": "ha-workbench: Home Assistant workbench for ha-mcp, for Claude Code and Codex",
+  "owner": { "name": "Patrick Werner" },
+  "plugins": [
+    {
+      "name": "ha-workbench",
+      "source": "./",
+      "description": "Local inventory, read-only mirror, change journal and guard hooks for Home Assistant via ha-mcp"
+    }
+  ]
+}
