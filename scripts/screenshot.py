@@ -80,10 +80,43 @@ browser: the installed Google Chrome; without it Playwright's Chromium, installe
 Home Assistant URL: HA_URL, ha_url in .ha-workbench.toml, else http://homeassistant.local:8123"""
 
 
+def sheet(browser, shots: list[tuple[str, int, Path]], out: Path, dark: bool) -> None:
+    """Captioned PNGs side by side on one page, captured as one PNG."""
+    bg = "#111" if dark else "#f2f2f2"
+    cells = "".join(f'<figure><figcaption>{label}</figcaption><img src="data:image/png;base64,'
+                    f'{base64.b64encode(p.read_bytes()).decode()}" style="width:{w}px"></figure>' for label, w, p in shots)
+    page = browser.new_context(viewport={"width": sum(w for _, w, _ in shots) + 40 * len(shots), "height": 400}).new_page()
+    page.set_content(f"<html><body style='margin:0;display:flex;gap:40px;align-items:flex-start;background:{bg};"
+                     f"font:16px sans-serif;color:#888'>{cells}</body></html>")
+    page.screenshot(path=str(out), full_page=True)
+
+
+def png_width(p: Path) -> int:
+    data = p.read_bytes()[16:24]  # IHDR: width, height as big-endian 32 bit
+    return int.from_bytes(data[:4], "big")
+
+
+def compose(pngs: list[Path], labels: list[str], out: Path, dark: bool) -> None:
+    for p in pngs:
+        if not p.exists():
+            sys.exit(f"No such file: {p}")
+    with sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch(channel="chrome", headless=True)
+        except PlaywrightError:
+            browser = pw.chromium.launch(headless=True)
+        sheet(browser, [(labels[i] if i < len(labels) else p.stem, png_width(p), p) for i, p in enumerate(pngs)], out, dark)
+        browser.close()
+    print(out)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="ha-wb screenshot", description="Screenshot of an HA dashboard", epilog=SETUP,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("url_path", help="dashboard URL path, e.g. dashboard-garden")
+    ap.add_argument("url_path", nargs="?", help="dashboard URL path, e.g. dashboard-garden")
+    ap.add_argument("--compose", nargs="+", metavar="PNG", help="put existing PNGs side by side instead (with --out)")
+    ap.add_argument("--labels", default="", help="captions for --compose, comma-separated")
+    ap.add_argument("--out", help="output file for --compose")
     ap.add_argument("--view", default="", help="view path")
     ap.add_argument("--mobile", action="store_true", help="phone width 390 px, scale 2")
     ap.add_argument("--width", type=int, default=1400)
@@ -98,6 +131,12 @@ def main() -> None:
     ap.add_argument("--sizes", default="", help="several sizes side by side in one PNG, e.g. phone,tablet,desktop "
                     f"({', '.join(SIZES)})")
     args = ap.parse_args()
+    if args.compose:
+        compose([Path(p) for p in args.compose], args.labels.split(",") if args.labels else [], Path(args.out or
+                Path(args.compose[0]).with_name("composed.png")), args.dark)
+        return
+    if not args.url_path:
+        ap.error("give a dashboard URL path, or --compose")
     cfg = wbconfig.load(required=False)
     sizes = [s.strip() for s in args.sizes.split(",") if s.strip()]
     if any(s not in SIZES for s in sizes):
@@ -169,14 +208,7 @@ def main() -> None:
                 part = out.with_name(out.stem + f".{s}.png")
                 capture(SIZES[s], part)
                 shots.append((s, SIZES[s], part))
-            bg = "#111" if args.dark else "#f2f2f2"
-            cells = "".join(f'<figure><figcaption>{s} {w}px</figcaption><img src="data:image/png;base64,'
-                            f'{base64.b64encode(p.read_bytes()).decode()}" style="width:{w}px"></figure>' for s, w, p in shots)
-            sheet = browser.new_context(viewport={"width": sum(w for _, w, _ in shots) + 40 * len(shots), "height": 400})
-            page = sheet.new_page()
-            page.set_content(f"<html><body style='margin:0;display:flex;gap:40px;align-items:flex-start;background:{bg};"
-                             f"font:16px sans-serif;color:#888'>{cells}</body></html>")
-            page.screenshot(path=str(out), full_page=True)
+            sheet(browser, [(f"{s} {w}px", w, p) for s, w, p in shots], out, args.dark)
             for *_, p in shots:
                 p.unlink()
         browser.close()

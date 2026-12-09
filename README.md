@@ -33,7 +33,8 @@ was touched in the UI meanwhile. ha-agent-workbench turns a folder into the agen
 ### What it is good for
 
 **📊 Dashboards.** The agent builds and reworks dashboards through ha-mcp, or through generator scripts you
-keep in the folder, then takes a screenshot (phone, tablet and desktop side by side in one image, dark mode,
+keep in the folder. `ha-wb dashboard push` writes them safely: it shows the diff first and will not overwrite
+a change you made in the HA UI meanwhile. Then the agent takes a screenshot (phone, tablet and desktop side by side in one image, dark mode,
 a single card or pop-up) and looks at its own work before it calls it done. Every version lands in the mirror, so you see what changed between two
 redesigns.
 
@@ -256,6 +257,7 @@ pull it after changes (each session start reports when HA and the mirror differ)
 | `ha-wb outline dashboard-home [--view V] [--part P]` | views, sections and cards one line each with path, type, title and entities; `--part` prints one part as YAML. From the mirror |
 | `ha-wb refs` | references to entities that no longer exist (renamed, deleted) or are disabled, in automations, scripts, scenes, dashboards, helpers, energy preferences and YAML files. From the mirror and inventory |
 | `ha-wb changes [--since 7d]` | what changed in HA, one line per commit of the mirror with the objects touched |
+| `ha-wb dashboard push dashboard-home home.yaml [--dry] [--force] [--screenshot]` | write a dashboard: stops if it was changed in the HA UI since the last mirror pull, shows the diff against the mirror, writes, pulls the mirror; `--screenshot` before and after side by side. Generator scripts use `publish_dashboard()` |
 | `ha-wb restore automation.<id> [--list] [--at 2026-01-10 \| <commit>]` | earlier version from the mirror's git history, with diff and the call that writes it back; also `script.` and `scene.` |
 | `ha-wb note log "Text"` / `todo "Section" "Text"` / `done "Start"` | changelog and backlog; with `auto_commit` the entry commits changelog, mirror and inventory |
 | `ha-wb screenshot <url_path> [--view v] [--mobile] [--dark] [--element sel] [--sizes phone,tablet,desktop]` | PNG of a dashboard; `--sizes` puts several widths side by side in one image |
@@ -272,7 +274,7 @@ Settings: [templates/ha-workbench.toml](templates/ha-workbench.toml). Recommende
 - [ha-mcp](https://github.com/homeassistant-ai/ha-mcp) connected over HTTP or stdio (`ha-wb` uses the same
   URL, or starts the same command). The official HA MCP server is not supported.
 - Python 3.11+ as `python3` (macOS ships 3.9; with it the hooks switch themselves off).
-- [uv](https://docs.astral.sh/uv/) for `ha-wb mirror`, `ha-wb restore` and `ha-wb screenshot`; for screenshots Google Chrome
+- [uv](https://docs.astral.sh/uv/) for `ha-wb mirror`, `ha-wb restore`, `ha-wb dashboard` and `ha-wb screenshot`; for screenshots Google Chrome
   or Playwright's Chromium.
 - macOS or Linux. The keychain lookup for the screenshot token is macOS only; elsewhere set `HA_TOKEN`.
 

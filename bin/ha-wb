@@ -22,6 +22,7 @@ case "$cmd" in
   inventory)         exec python3 "$scripts/inventory.py" "$@" ;;
   changes)           exec python3 "$scripts/changes.py" "$@" ;;
   who|timeline|refs|outline) need_uv "$cmd"; exec uv run --quiet --script "$scripts/mirror_query.py" "$cmd" "$@" ;;
+  dashboard)         need_uv dashboard; exec uv run --quiet --script "$scripts/dashboard.py" "$@" ;;
   restore)           need_uv restore; exec uv run --quiet --script "$scripts/restore.py" "$@" ;;
   note)              exec python3 "$scripts/notes.py" "$@" ;;
   screenshot)        need_uv screenshot; exec uv run --quiet --script "$scripts/screenshot.py" "$@" ;;
@@ -58,6 +59,9 @@ ha-wb <command> [args]
   trace AUTOMATION|SCRIPT [--max 10] [--run ID]
                                           last runs, one line each: trigger, the condition it
                                           stopped at or the actions that ran; --run: one run
+  dashboard push URL_PATH FILE [--dry] [--force] [--screenshot]
+                                          write a dashboard: lock against UI changes, diff
+                                          against the mirror, write, update the mirror
   restore OBJ [--list] [--at TIME|COMMIT] earlier version of an automation, script or
                                           scene from the mirror's git history, and the
                                           call that writes it back (undo)

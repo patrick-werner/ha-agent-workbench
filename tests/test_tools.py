@@ -838,3 +838,89 @@ def test_outline_lists_cards_with_paths_and_prints_one_part(project):
     assert "No part 'views.0.sections.5'" in mq(project, "outline", "dashboard-home", "--part", "views.0.sections.5").stderr
     assert "strategy map" in mq(project, "outline", "map").stdout
     assert "Dashboards: dashboard-home, home, map" in mq(project, "outline", "nope").stderr
+
+
+# ---------- dashboard push ----------
+
+def test_dashboard_push_locks_diffs_writes_and_mirrors(ha, project):
+    data, url = ha
+    assert wb(project, url, "mirror.py", "dashboards").returncode == 0
+    new = {"views": [{"title": "Home", "cards": [{"type": "tile", "entity": "light.kitchen_counter"}]}]}
+    f = project / "home.yaml"
+    f.write_text(yaml.safe_dump(new))
+    r = wb(project, url, "dashboard.py", "push", "dashboard-home", str(f), "--dry")
+    assert r.returncode == 0, r.stderr
+    assert "dashboard-home: +4 -1 lines" in r.stdout and "+  - entity: light.kitchen_counter" in r.stdout
+    assert "Dry run: nothing written." in r.stdout
+    assert json.loads(data.read_text())["dashboards"]["dashboard-home"] == DATA["dashboards"]["dashboard-home"]
+
+    r = wb(project, url, "dashboard.py", "push", "dashboard-home", str(f))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "Wrote dashboard-home: +4 -1 lines" in r.stdout and "mirror updated" in r.stdout
+    assert json.loads(data.read_text())["dashboards"]["dashboard-home"] == new
+    assert yaml.safe_load((project / "ha" / "dashboards" / "dashboard-home.yaml").read_text()) == new
+    assert "No change" in wb(project, url, "dashboard.py", "push", "dashboard-home", str(f)).stdout
+
+    # a change made in the HA UI since the last mirror pull is not overwritten unseen
+    d = json.loads(data.read_text())
+    d["dashboards"]["dashboard-home"]["views"][0]["title"] = "Home (edited in UI)"
+    data.write_text(json.dumps(d))
+    f.write_text(yaml.safe_dump({"views": [{"title": "Home 2"}]}))
+    r = wb(project, url, "dashboard.py", "push", "dashboard-home", str(f))
+    assert r.returncode == 1 and "was changed in HA since the last mirror pull" in r.stdout
+    assert json.loads(data.read_text())["dashboards"]["dashboard-home"]["views"][0]["title"] == "Home (edited in UI)"
+    r = wb(project, url, "dashboard.py", "push", "dashboard-home", str(f), "--force")
+    assert r.returncode == 0 and json.loads(data.read_text())["dashboards"]["dashboard-home"] == {"views": [{"title": "Home 2"}]}
+
+
+def test_dashboard_push_new_dashboard_and_templates(ha, project):
+    data, url = ha
+    f = project / "garden.json"
+    f.write_text(json.dumps({"views": [{"cards": [{"type": "markdown", "content": "{{ states('sun.sun') }}"},
+                                                  {"type": "markdown", "content": "{{ broken"}]}]}))
+    r = wb(project, url, "dashboard.py", "push", "dashboard-garden", str(f), "--dry", "--check-templates")
+    assert r.returncode == 1
+    assert "(new dashboard)" in r.stdout and "template ok" in r.stdout and "template ERR  {{ broken" in r.stdout
+    r = wb(project, url, "dashboard.py", "push", "dashboard-garden", str(f), "--icon", "mdi:flower")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert json.loads(data.read_text())["dashboard_meta"]["dashboard-garden"] == {"title": "Garden", "icon": "mdi:flower"}
+    assert (project / "ha" / "dashboards" / "dashboard-garden.yaml").exists()
+    # an existing dashboard that is not in the mirror yet: pull first
+    d = json.loads(data.read_text())
+    d["dashboards"]["dashboard-other"] = {"views": []}
+    data.write_text(json.dumps(d))
+    r = wb(project, url, "dashboard.py", "push", "dashboard-other", str(f))
+    assert r.returncode == 1 and "not in the mirror" in r.stdout
+
+
+def test_publish_dashboard_from_a_generator_script(ha, project):
+    data, url = ha
+    wb(project, url, "mirror.py", "dashboards")
+    gen = project / "gen.py"
+    gen.write_text(f"""import sys
+sys.path.insert(0, {str(SCRIPTS)!r})
+from haclient import publish_dashboard
+config = {{"views": [{{"title": "Generated", "cards": [{{"type": "markdown", "content": "{{{{ states('sun.sun') }}}}"}}]}}]}}
+sys.exit(publish_dashboard("dashboard-home", config, templates=["{{{{ states('sun.sun') }}}}"]))
+""")
+    env = {**os.environ, "HA_MCP_URL": url, "HOME": str(project.parent)}
+    run_gen = lambda *a: subprocess.run([sys.executable, str(gen), *a], cwd=project, env=env,  # noqa: E731
+                                        capture_output=True, text=True, timeout=60)
+    r = run_gen("--dry", "--json", str(project / "out.json"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "template ok" in r.stdout and "Dry run" in r.stdout
+    assert json.loads((project / "out.json").read_text())["views"][0]["title"] == "Generated"
+    r = run_gen()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert json.loads(data.read_text())["dashboards"]["dashboard-home"]["views"][0]["title"] == "Generated"
+
+
+def test_resolve_url_stays_for_project_scripts(stdio_data, project):
+    """Project scripts import resolve_url (a removal in 0.4.0 broke dashboard generators)."""
+    code = "import sys; sys.path.insert(0, sys.argv[1]); from haclient import resolve_url; print(resolve_url())"
+    env = {**os.environ, "HA_MCP_URL": "http://homeassistant.local:9584/mcp", "HOME": str(project.parent)}
+    r = subprocess.run([sys.executable, "-c", code, str(SCRIPTS)], cwd=project, env=env, capture_output=True, text=True)
+    assert r.stdout.strip() == "http://homeassistant.local:9584/mcp", r.stderr
+    env = {k: v for k, v in env.items() if k != "HA_MCP_URL"} | {"HA_MCP_COMMAND": "uvx ha-mcp"}
+    r = subprocess.run([sys.executable, "-c", code, str(SCRIPTS)], cwd=project, env=env, capture_output=True, text=True)
+    assert r.returncode == 1 and "runs over stdio" in r.stderr

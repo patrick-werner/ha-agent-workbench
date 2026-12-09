@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- `ha-wb dashboard push <url_path> <file> [--dry] [--force] [--screenshot]`: one safe way to write a dashboard.
+  It stops if the dashboard was changed in the HA UI since the last mirror pull, shows the diff against the
+  mirror (`--dry` writes nothing, `--check-templates` evaluates the templates), writes with the config hash and
+  pulls that dashboard into the mirror. `--screenshot` puts before and after side by side. Generator scripts call
+  `publish_dashboard()` from the client, which takes `--dry`, `--force`, `--screenshot` and `--json`. The guard
+  asks for a changelog entry after a real push.
+- `ha-wb screenshot --compose a.png b.png --labels before,after --out x.png` puts existing PNGs side by side.
+- `resolve_url` is back in the client: 0.4.0 removed it and so broke project scripts that import it.
+
 ## 0.5.0 (2026-12-09)
 
 - `ha-wb logs [--since 24h] [--errors]`: HA's errors and warnings (system log) grouped by integration, with

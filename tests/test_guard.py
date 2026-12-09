@@ -234,6 +234,15 @@ def test_generator_run_needs_log_but_dry_run_does_not(project):
     assert run("stop", project)["decision"] == "block"
 
 
+def test_dashboard_push_needs_log_but_dry_run_does_not(project):
+    for cmd in ("ha-wb dashboard push dashboard-home home.yaml --dry", "ha-wb dashboard push --help"):
+        run("post", project, tool_name="Bash", tool_input={"command": cmd})
+        assert run("stop", project) is None
+    run("post", project, tool_name="Bash", tool_input={"command": "ha-wb dashboard push dashboard-home home.yaml"})
+    out = run("stop", project)
+    assert out["decision"] == "block" and "note log" in out["reason"]
+
+
 def test_stop_hook_active_never_blocks_twice(project):
     change_automation(project)
     assert run("stop", project, stop_hook_active=True) is None

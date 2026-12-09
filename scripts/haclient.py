@@ -124,6 +124,15 @@ def resolve_server(server_name: str | None = None) -> Server:
                      "in Claude Code or Codex under that name (server_name in .ha-workbench.toml).")
 
 
+def resolve_url(server_name: str | None = None) -> str:
+    """URL of an HTTP ha-mcp server. Kept for project scripts that import it; new code uses resolve_server."""
+    srv = resolve_server(server_name)
+    if not srv.url:
+        raise SystemExit(f"MCP server '{server_name or 'home-assistant'}' runs over stdio and has no URL; "
+                         "use resolve_server() or Client().")
+    return srv.url
+
+
 class ToolError(RuntimeError):
     pass
 
@@ -536,6 +545,41 @@ class Client:
     def _trace(self, eid: str, run_id: str) -> dict:
         return self.call("ha_get_automation_traces", automation_id=eid, run_id=run_id,
                          sections="trigger,conditions,actions,error")
+
+
+def publish_dashboard(url_path: str, config: dict, title: str | None = None, icon: str | None = None,
+                      templates=(), argv: list[str] | None = None) -> int:
+    """Write a dashboard built by a generator script, through `ha-wb dashboard push` (lock, diff, write, mirror).
+
+    Reads the generator's own options from argv (default sys.argv[1:]):
+      --dry          diff against the mirror and check `templates` in HA, write nothing
+      --force        write even if the dashboard changed in HA since the last mirror pull
+      --screenshot   screenshots before and after, side by side   (--view V for another view)
+      --json FILE    also save the config as JSON
+    Returns the exit code: sys.exit(publish_dashboard(...)).
+    """
+    import argparse
+    import subprocess
+    import tempfile
+
+    ap = argparse.ArgumentParser(description=f"Generator for {url_path}")
+    ap.add_argument("--dry", action="store_true", help="diff against the mirror, check templates, write nothing")
+    ap.add_argument("--force", action="store_true", help="write even if the dashboard changed in HA")
+    ap.add_argument("--screenshot", action="store_true", help="screenshots before and after")
+    ap.add_argument("--view", help="view for --screenshot")
+    ap.add_argument("--json", metavar="FILE", help="also save the config as JSON")
+    a = ap.parse_args(sys.argv[1:] if argv is None else argv)
+    if a.json:
+        Path(a.json).write_text(json.dumps(config, ensure_ascii=False, indent=1))
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        json.dump({"config": config, "title": title, "icon": icon, "templates": list(templates)}, f, ensure_ascii=False)
+    try:
+        cmd = [str(Path(__file__).resolve().parent.parent / "bin" / "ha-wb"), "dashboard", "push", url_path, "--spec", f.name]
+        cmd += [o for o, on in (("--dry", a.dry), ("--force", a.force), ("--screenshot", a.screenshot)) if on]
+        cmd += ["--view", a.view] if a.view else []
+        return subprocess.run(cmd).returncode
+    finally:
+        Path(f.name).unlink(missing_ok=True)
 
 
 # ---------- traces ----------

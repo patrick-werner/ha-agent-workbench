@@ -719,6 +719,8 @@ def post(ctx: Ctx) -> None:
             z["pending"].pop("inventory", None)
         if any(is_generator(ctx, t) and "--dry" not in a and not is_help(a) for t, a in calls):
             journal_due(ctx, z)
+        if any(t == "dashboard" and a[:1] == ["push"] and "--dry" not in a and not is_help(a) for t, a in calls):
+            journal_due(ctx, z)  # ha-wb dashboard push wrote to HA (and pulled the mirror itself)
     if z["journal"] and journal_written(ctx, z):
         z["journal"] = False
     if not z["journal"]:

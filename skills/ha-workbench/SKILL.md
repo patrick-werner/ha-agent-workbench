@@ -56,7 +56,9 @@ If something does not work (no connection, missing tools, hooks silent), run `ha
 - Bulk data (inventory, mirror, drift) never through chat tool calls, always through `ha-wb`.
 - Before renaming or deleting, also `ha_search` the exact entity id: the mirror does not cover everything.
 - Project scripts can use the client in the plugin's `scripts/` folder: `from haclient import Client`;
-  `Client().write(tool, **kw)` handles ha-mcp's strict best-practice mode.
+  `Client().write(tool, **kw)` handles ha-mcp's strict best-practice mode. Dashboard generators end with
+  `sys.exit(publish_dashboard(url_path, config, title, icon, templates))` from the same module: it takes
+  `--dry`, `--force`, `--screenshot` and `--json FILE` from the command line and writes through `ha-wb dashboard push`.
 
 ## 3. Change workflow
 
@@ -69,8 +71,11 @@ If something does not work (no connection, missing tools, hooks silent), run `ha
    and inventory, the entry as message: write it as the reason). Backlog: `ha-wb note todo "Section" "Text"`,
    `ha-wb note done "Start of item" ["Text"]`.
 5. New quirk learned: add it to `docs/gotchas/<topic>.md` right away.
-6. Dashboards: check visually with `ha-wb screenshot <url_path> [--view v] [--mobile] [--dark]` and look at the PNG;
-   `--sizes phone,tablet,desktop` shows all three side by side in one image.
+6. Dashboards: write a whole dashboard with `ha-wb dashboard push <url_path> <file.yaml> --dry` first (the diff
+   against the mirror; `--check-templates` evaluates its templates), then without `--dry`. It refuses to overwrite
+   a change made in the HA UI since the last mirror pull, and pulls the mirror itself. `--screenshot` shows before
+   and after side by side. Check visually with `ha-wb screenshot <url_path> [--view v] [--mobile] [--dark]` and
+   look at the PNG; `--sizes phone,tablet,desktop` shows all three side by side in one image.
 
 Undo: `ha-wb restore automation.<id>` (also `script.`, `scene.`) prints the previous version from the
 mirror's git history, the diff and the ha-mcp call that writes it back; `--list` shows the versions,

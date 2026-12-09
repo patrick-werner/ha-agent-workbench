@@ -12,6 +12,8 @@ energy {energy_sources: [...], ...}, resources [{id, url, type, _content?}], zon
 hide [tool...] (left out of tools/list, like an older ha-mcp),
 traces {entity_id: [{run_id, timestamp, state, execution, trigger, detail: {...}}]} newest first,
 system_log [{name, message, level, source, timestamp, exception, count, first_occurred}].
+ha_config_set_dashboard writes into dashboards (and dashboard_meta) of data.json; a config_hash that does not
+match the stored config answers RESOURCE_LOCKED. ha_eval_template fails for templates containing "broken".
 """
 
 import hashlib
@@ -27,7 +29,7 @@ TOOLS = ["ha_search", "ha_config_get_automation", "ha_config_get_script", "ha_co
          "ha_config_get_dashboard", "ha_config_list_helpers", "ha_get_integration", "ha_get_overview",
          "ha_list_floors_areas", "ha_get_entity", "ha_get_device", "ha_call_service", "ha_config_get_label",
          "ha_get_app", "ha_get_state", "ha_get_history", "ha_manage_energy_prefs", "ha_config_list_dashboard_resources",
-         "ha_get_zone", "ha_get_automation_traces", "ha_get_logs"]
+         "ha_get_zone", "ha_get_automation_traces", "ha_get_logs", "ha_config_set_dashboard", "ha_eval_template"]
 
 
 def chash(cfg) -> str:
@@ -115,6 +117,21 @@ def tool(name: str, a: dict, d: dict):
                 "resource_mode": "storage"}, None
     if name == "ha_get_zone":
         return {"success": True, "zones": d.get("zones", []), "count": len(d.get("zones", []))}, None
+    if name == "ha_config_set_dashboard":
+        dashes = d.setdefault("dashboards", {})
+        url = a["url_path"]
+        if url in dashes and a.get("config_hash") and a["config_hash"] != chash(dashes[url]):
+            return None, "RESOURCE_LOCKED: the dashboard changed since it was read"
+        action = "updated" if url in dashes else "created"
+        dashes[url] = a["config"]
+        if action == "created":
+            d.setdefault("dashboard_meta", {})[url] = {k: a.get(k) for k in ("title", "icon")}
+        DATA.write_text(json.dumps(d))
+        return {"success": True, "action": action, "config_hash": chash(a["config"])}, None
+    if name == "ha_eval_template":
+        if "broken" in a["template"]:
+            return {"success": False, "error": "TemplateSyntaxError: unexpected end of template"}, None
+        return {"success": True, "result": "ok"}, None
     if name == "ha_get_logs" and a.get("source") == "system":
         rows = d.get("system_log", [])
         return {"entries": rows, "total_entries": len(rows), "returned_entries": len(rows)}, None
