@@ -33,6 +33,7 @@ WB = str(ROOT / "bin" / "ha-wb")
 DAY = dt.date(2026, 12, 8)  # "yesterday" in the story
 WIDTH = 1240  # still image (2x)
 GIF_WIDTH = 900  # GitHub shows the README about 830 px wide
+MIN_H = int(os.environ.get("DEMO_MIN_H", "0"))  # 0: as tall as the longest scene
 
 
 def at(day_offset: int, h: int, m: int = 0) -> dt.datetime:
@@ -273,11 +274,12 @@ def render(scenes: list[dict], out_png: Path, out_gif: Path) -> None:
             browser = p.chromium.launch(channel="chrome", headless=True)
         except Exception:
             browser = p.chromium.launch(headless=True)
+        # Undo shown as its diff plus one line: the full write-back text makes it the tallest scene by far.
+        scenes = [dict(sc, out=sc["out"].split("\n\nWrite it back")[0]
+                       + "\n\nWrite it back with ha_config_set_automation(…), then mirror and log.")
+                  if sc.get("cmd", "").startswith("ha-wb restore") else sc for sc in scenes]
         # Still image: the troubleshooting and undo story on one screen.
         still = [scenes[i] for i in (2, 3, 4, 5)]
-        undo = dict(still[3])
-        undo["out"] = undo["out"].split("\n\nWrite it back")[0] + "\n\nWrite it back with ha_config_set_automation(…), then mirror and log."
-        still[3] = undo
         pg = browser.new_page(viewport={"width": WIDTH, "height": 600}, device_scale_factor=2)
         pg.set_content(page("".join(scene_html(s) for s in still), WIDTH, 0))
         pg.locator(".win").screenshot(path=str(out_png), omit_background=True)
@@ -288,7 +290,7 @@ def render(scenes: list[dict], out_png: Path, out_gif: Path) -> None:
         frames: list[tuple[bytes, int]] = []
 
         def shot(body: str, ms: int) -> None:
-            pg.set_content(page(body, GIF_WIDTH, 560, radius=0))
+            pg.set_content(page(body, GIF_WIDTH, MIN_H, radius=0))
             frames.append((pg.locator(".win").screenshot(), ms))
 
         for sc in scenes:
