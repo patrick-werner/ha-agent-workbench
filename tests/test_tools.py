@@ -63,7 +63,7 @@ def project(tmp_path):
 
 
 def wb(project, url, script, *args):
-    env = {**os.environ, "HA_MCP_URL": url}
+    env = {**os.environ, "HA_MCP_URL": url, "HA_TOKEN": "test-token", "HOME": str(project.parent)}
     return subprocess.run([sys.executable, str(SCRIPTS / script), *args], cwd=project, env=env,
                           capture_output=True, text=True, timeout=60)
 

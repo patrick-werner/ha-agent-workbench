@@ -51,9 +51,13 @@ def token(cfg: wbconfig.Config | None) -> str:
                 return value.strip().strip('"').strip("'")
     service = cfg.token_keychain_service if cfg else "ha-workbench-token"
     if shutil.which("security"):
-        kc = subprocess.run(["security", "find-generic-password", "-s", service, "-w"], capture_output=True, text=True)
-        if kc.returncode == 0 and kc.stdout.strip():
-            return kc.stdout.strip()
+        try:
+            kc = subprocess.run(["security", "find-generic-password", "-s", service, "-w"], capture_output=True, text=True,
+                                stdin=subprocess.DEVNULL, timeout=15)
+            if kc.returncode == 0 and kc.stdout.strip():
+                return kc.stdout.strip()
+        except subprocess.TimeoutExpired:
+            pass
     ref = os.environ.get("HA_TOKEN_OP")
     if ref:
         r = subprocess.run(["op", "read", ref], capture_output=True, text=True)

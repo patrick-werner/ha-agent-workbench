@@ -106,7 +106,11 @@ def main() -> int:
     service = cfg.token_keychain_service
     has_token = bool(os.environ.get("HA_TOKEN") or os.environ.get("HA_TOKEN_FILE") or os.environ.get("HA_TOKEN_OP"))
     if not has_token and shutil.which("security"):
-        has_token = subprocess.run(["security", "find-generic-password", "-s", service], capture_output=True).returncode == 0
+        try:
+            has_token = subprocess.run(["security", "find-generic-password", "-s", service], capture_output=True,
+                                       stdin=subprocess.DEVNULL, timeout=5).returncode == 0
+        except subprocess.TimeoutExpired:  # locked keychain waiting for a password, e.g. on CI
+            has_token = False
     line("ok" if has_token else "warn", "screenshot token " + ("found" if has_token else "missing"),
          "" if has_token else f"create keychain item '{service}' or set HA_TOKEN (only needed for screenshots)")
     print("\nAll essential checks passed." if not failed else "\nSome essential checks failed.")
