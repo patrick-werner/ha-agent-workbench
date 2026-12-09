@@ -156,8 +156,8 @@ export HA_TOKEN=...                    # or HA_TOKEN_FILE=/path/to/file
 # macOS keychain (asks for the token)
 security add-generic-password -s ha-workbench-token -a "$USER" -w
 
-# 1Password, if you use it
-export HA_TOKEN_OP=...                 # a secret reference, read with `op read`
+# 1Password, if you use it: a secret reference, read with `op read`
+export HA_TOKEN_OP="op://<vault>/<item>/<field>"
 ```
 
 Set `ha_url` in `.ha-workbench.toml` if Home Assistant is not at `http://homeassistant.local:8123`.
