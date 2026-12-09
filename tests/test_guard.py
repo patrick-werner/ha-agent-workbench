@@ -37,6 +37,7 @@ def project(tmp_path: Path, monkeypatch) -> Path:
     git(proj, "-c", "user.email=t@example.com", "-c", "user.name=t", "add", ".")
     git(proj, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "init")
     monkeypatch.setenv("CLAUDE_PLUGIN_DATA", str(tmp_path / "data"))
+    monkeypatch.setenv("HA_MCP_URL", "http://127.0.0.1:9/mcp")  # never reach a real Home Assistant
     return proj
 
 
@@ -324,7 +325,8 @@ def matches(event: str, tool: str) -> bool:
     "mcp__home-assistant__ha_manage_backup", "mcp__home-assistant__ha_config_set_script",
     "mcp__home-assistant__ha_config_set_automation", "mcp__home-assistant__ha_config_set_scene",
     "mcp__home-assistant__ha_call_write_tool",
-    "mcp__home-assistant__ha_manage_custom_tool", "mcp__plugin_x_home-assistant__ha_call_service",
+    "mcp__home-assistant__ha_manage_custom_tool", "mcp__home-assistant__ha_remove_entity",
+    "mcp__home-assistant__ha_restart", "mcp__home-assistant__ha_manage_updates", "mcp__plugin_x_home-assistant__ha_call_service",
     "Edit", "Write", "apply_patch", "Bash",
 ])
 def test_pre_hook_is_wired_for_every_guarded_tool(tool):
@@ -454,3 +456,59 @@ def test_script_cycles_terminate(project):
     mirror_file(project, "scripts/b.yaml", "sequence:\n- action: script.a\n")
     assert run("pre", project, tool_name="mcp__home-assistant__ha_call_service",
                tool_input={"domain": "script", "service": "a"}) is None
+
+
+# ---------- irreversible calls ----------
+
+@pytest.mark.parametrize("tool, inp, key", [
+    ("ha_remove_entity", {"entity_id": ["sensor.old_a", "sensor.old_b"]}, "remove:sensor.old_a"),
+    ("ha_remove_device", {"device_id": "abc123"}, "remove:device:abc123"),
+    ("ha_remove_helpers_integrations", {"target": "01HXYZ", "confirm": True}, "remove:01hxyz"),
+    ("ha_remove_area_or_floor", {"kind": "floor", "id": "attic"}, "remove:floor:attic"),
+    ("ha_config_delete_dashboard", {"url_path": "dashboard-old"}, "remove:dashboard:dashboard-old"),
+    ("ha_delete_file", {"path": "www/old.css", "confirm": True}, "remove:file:www/old.css"),
+    ("ha_restart", {"confirm": True}, "restart"),
+    ("ha_manage_updates", {"action": "install", "entity_ids": ["update.home_assistant_core_update"]},
+     "update:update.home_assistant_core_update"),
+    ("ha_manage_app", {"action": "uninstall", "slug": "core_mosquitto"}, "app:uninstall:core_mosquitto"),
+    ("ha_manage_hacs", {"action": "remove", "repository_id": "owner/repo"}, "hacs:remove:owner/repo"),
+])
+def test_irreversible_calls_ask(project, tool, inp, key):
+    out = run("pre", project, tool_name=f"mcp__home-assistant__{tool}", tool_input=inp)
+    assert decision(out) == "ask"
+    reason = out["hookSpecificOutput"]["permissionDecisionReason"]
+    assert key in reason and "backup" in reason.lower()
+
+
+@pytest.mark.parametrize("tool, inp", [
+    ("ha_manage_updates", {"action": "list"}),
+    ("ha_manage_updates", {"action": "get", "entity_ids": ["update.home_assistant_core_update"]}),
+    ("ha_manage_app", {"action": "start", "slug": "core_mosquitto"}),
+    ("ha_manage_hacs", {"action": "download", "repository_id": "owner/repo"}),
+    ("ha_config_remove_automation", {"identifier": "automation.old"}),
+])
+def test_reversible_calls_pass(project, tool, inp):
+    assert run("pre", project, tool_name=f"mcp__home-assistant__{tool}", tool_input=inp) is None
+
+
+def test_irreversible_guard_can_be_turned_off(project):
+    (project / ".ha-workbench.toml").write_text("confirm_irreversible = false\n")
+    assert run("pre", project, tool_name="mcp__home-assistant__ha_restart", tool_input={"confirm": True}) is None
+
+
+def test_irreversible_in_codex_uses_approvals(project):
+    call = {"tool_name": "mcp__home-assistant__ha_remove_device", "tool_input": {"device_id": "abc123"}}
+    assert decision(run("pre", project, codex=True, **call)) == "deny"
+    approve(project, "remove:device:abc123")
+    assert run("pre", project, codex=True, **call) is None
+
+
+def test_saving_shows_what_is_approved(project):
+    inp = {"config": {"triggers": [{"trigger": "time", "at": "03:00:00"}],
+                      "actions": [{"action": "lock.unlock", "target": {"entity_id": "lock.front_door"}}]}}
+    reason = run("pre", project, tool_name=SET_AUTOMATION, tool_input=inp)["hookSpecificOutput"]["permissionDecisionReason"]
+    assert 'Runs on: {"trigger":"time","at":"03:00:00"}' in reason
+    mirror_file(project, "automations/morning.yaml", "actions:\n- action: lock.unlock\n")
+    inp = {"entity_id": "automation.morning", "config_hash": "h", "python_transform": "config['mode'] = 'restart'"}
+    reason = run("pre", project, tool_name=SET_AUTOMATION, tool_input=inp)["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "Change: config['mode'] = 'restart'" in reason

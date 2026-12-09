@@ -38,6 +38,8 @@ class Config:
     protect_generated: bool = True
     journal_required: bool = True
     session_check: bool = True
+    auto_commit: bool = False
+    confirm_irreversible: bool = True
     confirm_domains: list[str] = field(default_factory=lambda: ["lock", "alarm_control_panel", "valve", "siren"])
     confirm_device_classes: dict[str, list[str]] = field(default_factory=lambda: {"cover": ["garage", "gate", "door"]})
     confirm_entities: list[str] = field(default_factory=list)

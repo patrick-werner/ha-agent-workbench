@@ -369,3 +369,52 @@ def test_restore_uncommitted_pull_and_deleted_object(project):
 def test_restore_refuses_without_history(project):
     assert "git" in restore(project, "automation.porch_light").stderr
     assert restore(project, "light.kitchen").returncode != 0
+
+
+
+# ---------- auto commit ----------
+
+def test_log_commits_changelog_mirror_and_inventory_only(project):
+    (project / ".ha-workbench.toml").write_text("auto_commit = true\n")
+    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+    git = lambda *a: subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *a],  # noqa: E731
+                                    cwd=project, capture_output=True, text=True)
+    (project / "notes.md").write_text("mine\n")
+    git("add", "notes.md")  # staged work of the user stays staged and out of the commit
+    (project / "ha" / "automations").mkdir(parents=True)
+    (project / "ha" / "automations" / "porch.yaml").write_text("alias: Porch\n")
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+    r = subprocess.run([sys.executable, str(SCRIPTS / "notes.py"), "log", "Porch light later in winter"], cwd=project,
+                       capture_output=True, text=True, env=env)
+    assert "committed" in r.stdout, r.stdout + r.stderr
+    assert git("log", "-1", "--format=%s").stdout.strip() == "Porch light later in winter"
+    files = git("show", "--name-only", "--format=", "HEAD").stdout.split()
+    assert sorted(files) == ["changelog.md", "ha/automations/porch.yaml"]
+    assert "notes.md" in git("diff", "--cached", "--name-only").stdout
+
+
+def test_log_without_auto_commit_commits_nothing(project):
+    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+    subprocess.run([sys.executable, str(SCRIPTS / "notes.py"), "log", "x"], cwd=project, check=True, capture_output=True)
+    assert subprocess.run(["git", "log"], cwd=project, capture_output=True).returncode != 0  # no commits yet
+
+
+
+# ---------- changes ----------
+
+def test_changes_lists_commits_with_objects_and_pending(project):
+    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+    commit_mirror(project, porch("Porch light", "07:00:00", "aaa"), "2026-01-08T10:00:00")
+    (project / "ha" / "scripts").mkdir()
+    (project / "ha" / "scripts" / "good_night.yaml").write_text("sequence: []\n")
+    (project / "ha" / "_meta.md").write_text("pulled\n")
+    commit_mirror(project, porch("Porch light", "08:00:00", "bbb"), "2026-01-09T10:00:00")
+    (project / "ha" / "automations" / "morning.yaml").write_text("alias: Morning\n")
+    r = subprocess.run([sys.executable, str(SCRIPTS / "changes.py"), "--since", "2026-01-01"], cwd=project,
+                       capture_output=True, text=True, env={**os.environ, "GIT_CEILING_DIRECTORIES": str(project.parent)})
+    out = r.stdout.splitlines()
+    assert out[0].startswith("2026-01-08 10:00  mirror 2026-01-08T10:00:00") and out[1].strip() == "new automation.porch_light"
+    assert out[3].strip() == "changed automation.porch_light; new script.good_night"
+    assert out[4] == "Not committed yet: new automation.morning"
+    assert "_meta" not in r.stdout

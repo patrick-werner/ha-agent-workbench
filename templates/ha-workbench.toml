@@ -15,6 +15,7 @@
 # changelog = "changelog.md"
 # backlog = "backlog.md"
 # done_retention_days = 7
+# auto_commit = false           # `ha-wb note log` commits changelog, mirror and inventory, the entry as message
 # done_marker = "done"          # ticked items end with "(done YYYY-MM-DD)"; set your own word, e.g. "erledigt"
 # no_area_name = "_no_area"     # area_id used in the inventory for entities without an area
 
@@ -33,6 +34,8 @@
 # confirm_device_classes = { cover = ["garage", "gate", "door"] }   # needs the inventory
 # confirm_entities = []         # glob patterns, e.g. ["switch.pool_pump*"]
 # confirm_backup_actions = ["restore", "delete"]
+# confirm_irreversible = true   # ask before removing entities, devices, integrations, areas, dashboards, files,
+#                               # before Core/OS/app updates, app or HACS removal and restarts
 
 # Scripts in this project that write to HA (e.g. dashboard generators). Running one without
 # --dry counts as a change that needs a changelog entry. Globs relative to the project root.

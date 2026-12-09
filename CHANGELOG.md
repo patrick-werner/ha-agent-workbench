@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `ha-wb changes [--since 7d]`: what changed in HA, one line per mirror commit with the objects it touched,
+  plus pulls not committed yet.
+- `auto_commit = true`: `ha-wb note log` commits changelog, mirror and inventory (nothing else), the entry
+  as message, so undo always has a history and `ha-wb changes` reads as a list of reasons.
+- Guard for calls that are hard to undo: removing entities, devices, helpers and integrations, areas, floors,
+  dashboards and files, installing updates, uninstalling apps, removing HACS repositories and restarting HA
+  ask first and say when the last automatic backup ran (`confirm_irreversible`, on by default).
+- The approval prompt for saving an automation shows its triggers or the change it makes.
+- README leads with what the workbench is for: dashboards, automations and troubleshooting.
 - Undo through the mirror: `ha-wb restore automation.<id>` (also scripts and scenes) finds an earlier version
   in the mirror's git history (`--list`, `--at <time|commit>`), shows the diff and prints the ha-mcp call that
   writes it back, including deleted objects. The plugin still never writes to HA itself.

@@ -10,6 +10,8 @@ The start of an item matches the text after "- [ ] ", bold asterisks ignored.
 If either matches not exactly once, nothing is changed.
 `done` also deletes ticked items older than done_retention_days; the changelog keeps their history.
 File names come from .ha-workbench.toml (changelog, backlog).
+With auto_commit = true, `log` commits the changelog together with the mirror and inventory, the entry as
+message, so the mirror's git history (and `ha-wb restore --list`) reads as a list of reasons.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -100,6 +103,24 @@ def done(path: Path, start: str, text: str | None, today: str, keep_days: int, m
     write(path, [z for z in lines if z not in old])
 
 
+def commit(cfg, text: str) -> None:
+    """Commit changelog, mirror and inventory, nothing else; staged work on other files stays staged."""
+    git = lambda *args: subprocess.run(["git", "-C", str(cfg.root), *args], capture_output=True, text=True)  # noqa: E731
+    if git("rev-parse", "--is-inside-work-tree").returncode != 0:
+        print("auto_commit: not a git repository, nothing committed")
+        return
+    paths = [str(p.relative_to(cfg.root)) for p in (cfg.changelog_path, cfg.mirror_path, cfg.inventory_path) if p.exists()]
+    git("add", "-A", "--", *paths)
+    if git("diff", "--cached", "--quiet", "--", *paths).returncode == 0:
+        return
+    first = text.strip().splitlines()[0] if text.strip() else "Changelog"
+    r = git("commit", "-q", "-m", first[:200], "--", *paths)
+    if r.returncode != 0:
+        print(f"auto_commit failed: {(r.stderr or r.stdout).strip()[:300]}")
+        return
+    print(f"committed {git('rev-parse', '--short', 'HEAD').stdout.strip()}: {', '.join(paths)}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Changelog and backlog")
     ap.add_argument("--date", default=dt.date.today().isoformat(), help=argparse.SUPPRESS)
@@ -116,6 +137,8 @@ def main() -> None:
     cfg = wbconfig.load()
     if a.cmd == "log":
         log(cfg.changelog_path, a.text, a.date)
+        if cfg.auto_commit:
+            commit(cfg, a.text)
     elif a.cmd == "todo":
         todo(cfg.backlog_path, a.section, a.text)
     else:

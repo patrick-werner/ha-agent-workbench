@@ -5,7 +5,8 @@
 <h1 align="center">ha-agent-workbench</h1>
 
 <p align="center">
-  <b>Let Claude Code or Codex run your Home Assistant – with a memory, a change history and seatbelts.</b><br>
+  <b>Build dashboards, write automations and track down faults in Home Assistant with Claude Code or Codex –<br>
+  with a memory, a change history, undo and seatbelts.</b><br>
   A plugin for both agents, built on <a href="https://github.com/homeassistant-ai/ha-mcp">ha-mcp</a>.
 </p>
 
@@ -23,18 +24,37 @@
 
 ## Why
 
-ha-mcp gives an agent the tools to change your Home Assistant. It does not give it a memory, a history or
-limits. After a few sessions you wonder which automation it changed, why, and what it touched in the UI
-meanwhile. ha-agent-workbench turns a folder into the agent's workbench:
+An agent with [ha-mcp](https://github.com/homeassistant-ai/ha-mcp) is good at the slow parts of Home
+Assistant: building a dashboard, writing an automation, finding out why something misbehaved. What it lacks is
+a memory, a history and limits. After a few sessions you wonder which automation it changed, why, and what
+was touched in the UI meanwhile. ha-agent-workbench turns a folder into the agent's workbench.
+
+### What it is good for
+
+**📊 Dashboards.** The agent builds and reworks dashboards through ha-mcp, or through generator scripts you
+keep in the folder, then takes a screenshot (phone size, dark mode, a single card or pop-up) and looks at its
+own work before it calls it done. Every version lands in the mirror, so you see what changed between two
+redesigns.
+
+**⚙️ Automations.** It writes and changes automations, scripts, scenes and helpers, pulls the result into the
+mirror and logs why. Edits made in the HA UI show up at the next session start. A change that turns out
+wrong is undone from the mirror's history: *"Yesterday's change to the porch light was a mistake, undo it."*
+
+**🔍 Troubleshooting.** *"Why did the inverter go off-grid at 10:03?"*, *"Compare both solar strings at noon
+for the last two weeks"*, *"What changed in HA since Friday?"* The agent finds entities in the inventory,
+reads history and statistics as compact tables and checks which automations in the mirror are involved, without
+pouring thousands of tokens of JSON into the chat.
+
+### What is in the box
 
 | | |
 |---|---|
 | 🗂️ **Inventory** | Every entity, device, area and helper in plain files. The agent finds `light.kitchen_counter` with `grep`, not with a search call. |
 | 🪞 **Mirror** | Automations, scripts, scenes, dashboards, helpers and YAML files pulled into git, read-only. You see every change, including the ones made in the HA UI: each session starts with a note of what changed there since the last pull. |
-| 📓 **Change journal** | A changelog that says why each change was made, plus a backlog. |
+| 📓 **Change journal** | A changelog that says why each change was made, plus a backlog. With `auto_commit` every entry commits the mirror, so `ha-wb changes` reads as a list of reasons. |
 | ↩️ **Undo** | `ha-wb restore automation.x` finds the previous version (or the one from last Tuesday) in the mirror's git history and hands the agent the call that writes it back. Deleted automations, scripts and scenes too. |
-| 🛡️ **Guard hooks** | Locks, alarms, valves, sirens, garage doors, gates and backup restore/delete need your explicit OK, also when the agent saves an automation that would switch them later on its own. Generated files stay read-only. The agent is reminded to mirror and log before it finishes. |
-| ⚡ **Compact CLI** | `ha-wb` returns states, state changes and statistics as one line each (statistics of several entities as one table), and takes dashboard screenshots so the agent can check its own work. |
+| ⚡ **Compact CLI** | `ha-wb` returns states, state changes and statistics as one line each (several entities as one table), lists what changed since a date, and takes dashboard screenshots. |
+| 🛡️ **Seatbelts** | The agent edits your configuration, so the risky moves need your OK: saving an automation that would unlock a door or open the garage later on its own, removing entities, devices or integrations, Core and OS updates, restarts, switching locks, alarms, valves, sirens and gates. Generated files stay read-only; the agent is reminded to mirror and log. |
 
 Home Assistant stays the single source of truth: nothing in the folder is ever written back to HA.
 
@@ -115,16 +135,18 @@ Set `ha_url` in `.ha-workbench.toml` if Home Assistant is not at `http://homeass
 
 ## What you can ask
 
-- *"Why was the hallway light on all night?"* – finds the entity in the inventory, reads its history,
-  checks which automations in the mirror use it.
-- *"Turn the porch automation off at sunrise instead of 8:00."* – changes it through ha-mcp, pulls the new
-  version into the mirror, writes a changelog entry with the reason.
-- *"What changed in Home Assistant since Friday?"* – `git log` and `git diff` of the mirror, including
-  changes made in the UI.
-- *"Unlock the front door."* – Claude Code shows an approval prompt first; Codex stops and asks you.
-- *"The porch light change from yesterday was a mistake, undo it."* – finds the previous version in the
-  mirror's history, shows the diff, writes it back through ha-mcp and logs why.
-- *"Does the new energy dashboard look right on a phone?"* – takes a screenshot and looks at it.
+- *"Build a dashboard for the heat pump: flow temperatures, power and COP of the last week, and check it on a
+  phone."* – writes it through ha-mcp or your generator script, takes screenshots, fixes what looks off.
+- *"Close the blinds when the sun is on the big window, but not in winter."* – writes the automation, pulls it
+  into the mirror, logs the reason.
+- *"Why did the heat pump run all night?"* – finds the entities in the inventory, reads their history as one line
+  per change, checks which automations in the mirror touch them.
+- *"Compare the two solar strings between 10 and 14 o'clock for the last two weeks."* – one table from
+  `ha-wb stats`, not fourteen JSON answers.
+- *"What changed in Home Assistant since Friday, and why?"* – `ha-wb changes`, including edits made in the UI.
+- *"That blinds change was a mistake, undo it."* – finds the previous version, shows the diff, writes it back
+  and logs why.
+- *"Remove the old Zigbee sensors."* – asks you first and says when the last backup ran.
 
 ## Fewer tokens
 
@@ -161,6 +183,7 @@ Keep this repository **private**: it describes your home.
 |---|---|
 | writes to Home Assistant itself (only the agent does, through ha-mcp) | approval before locks, alarm panels, valves, sirens, garage doors and gates are switched, now or later by a saved automation |
 | stores the MCP URL or any token in your folder | approval before a backup is restored or deleted |
+| commits anything but changelog, mirror and inventory (and only with `auto_commit`) | approval before removing entities, devices, integrations, areas, dashboards or files, before Core, OS and app updates, app or HACS removal and restarts, with the age of the last backup |
 | sends data anywhere but your own ha-mcp server | read-only `inventory/` and `ha/` (Edit, Write, `apply_patch`, shell writes) |
 | breaks a tool call because of its own error | a reminder to mirror and log after changes |
 | pulls the mirror on its own | at session start, a note of what changed in HA since the last pull |
@@ -178,6 +201,13 @@ floor or label; your own glob patterns; scripts, automations and scenes that are
 blueprint) or switching one on asks when it would switch a guarded entity, because HA then runs it on its own,
 at 3 a.m. if the trigger says so. Saving a script or scene does not ask: they only run when started, and
 starting them is guarded.
+
+**Hard to undo:** removing entities, devices, helpers and integrations, areas and floors, dashboards and
+files; installing updates; uninstalling apps; removing HACS repositories; restarting HA. The prompt says when
+the last automatic backup ran. Removing an automation, script or scene does not ask: `ha-wb restore` brings it
+back. Turn it off with `confirm_irreversible = false`.
+
+When the agent saves an automation, the prompt shows what you approve: its triggers, or the change it makes.
 
 **Through the mirror:** when the agent starts a script or scene, triggers or saves an automation, the guard
 reads the objects involved in the local mirror, follows the scripts and scenes they call, and asks if any of
@@ -197,8 +227,9 @@ pull it after changes (each session start reports when HA and the mirror differ)
 | `ha-wb history sensor.a [sensor.b …] [--start 24h] [--summary] [--max 200]` | state changes, one line each; `--summary`: changes and time per state |
 | `ha-wb mirror [--check] [kind \| automation.<id>]` | pull into the mirror, or report drift |
 | `ha-wb inventory` | regenerate the inventory |
+| `ha-wb changes [--since 7d]` | what changed in HA, one line per commit of the mirror with the objects touched |
 | `ha-wb restore automation.<id> [--list] [--at 2026-01-10 \| <commit>]` | earlier version from the mirror's git history, with diff and the call that writes it back; also `script.` and `scene.` |
-| `ha-wb note log "Text"` / `todo "Section" "Text"` / `done "Start"` | changelog and backlog |
+| `ha-wb note log "Text"` / `todo "Section" "Text"` / `done "Start"` | changelog and backlog; with `auto_commit` the entry commits changelog, mirror and inventory |
 | `ha-wb screenshot <url_path> [--view v] [--mobile] [--dark] [--element sel]` | PNG of a dashboard |
 | `ha-wb approve <keys>` | allow one guarded call (Codex) |
 | `ha-wb init` | set up the current folder |

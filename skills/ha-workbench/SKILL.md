@@ -28,6 +28,8 @@ If something does not work (no connection, missing tools, hooks silent), run `ha
   As a chat tool call: `ha_get_state` with a list and `fields=["state"]`.
 - Statistics: `ha-wb stats <entity>... [--type mean|min|max|change] [--start 7d] [--period hour|day] [--hours 10-14]`.
   Several entities give one table, a column each. Counters (`total_increasing`) need `--type change`.
+- What changed in HA: `ha-wb changes [--since 7d|2026-01-10]`, one line per mirror commit with the
+  objects touched, plus what was pulled but not committed.
 - State changes: `ha-wb history <entity>... [--start 24h] [--end T]`, one line per change (raw history
   keeps about 10 days). `--summary` gives the number of changes and the time spent in each state.
 - `ha_get_overview` only with `fields`; `ha_search` only with `result_fields`.
@@ -43,7 +45,8 @@ If something does not work (no connection, missing tools, hooks silent), run `ha
 2. Make the change with the ha-mcp tool.
 3. Pull the changed object: `ha-wb mirror automation.<id>` (also `script.<id>`, `scene.<id>`), or a kind:
    `ha-wb mirror helpers|dashboards|yaml`. Registry changes (entities, devices, areas, labels): `ha-wb inventory`.
-4. Log it: `ha-wb note log "What changed and why"`. Backlog: `ha-wb note todo "Section" "Text"`,
+4. Log it: `ha-wb note log "What changed and why"` (with `auto_commit` this also commits changelog, mirror
+   and inventory, the entry as message: write it as the reason). Backlog: `ha-wb note todo "Section" "Text"`,
    `ha-wb note done "Start of item" ["Text"]`.
 5. New quirk learned: add it to `docs/gotchas/<topic>.md` right away.
 6. Dashboards: check visually with `ha-wb screenshot <url_path> [--view v] [--mobile] [--dark]` and look at the PNG.
@@ -66,8 +69,9 @@ reminder is wrong (already done, or deliberately skipped), say so briefly and fi
   call; ask the user, and only after a clear yes run `ha-wb approve <keys from the message>` in the project
   folder and retry the same call. Saving or enabling an automation that switches such an entity counts
   too: HA runs it later without asking anyone.
-- Before irreversible actions (deleting entities, devices, integrations; Core or OS updates) offer a
-  backup with `ha_manage_backup` and wait for the user's answer.
+- Before irreversible actions (deleting entities, devices, integrations; Core or OS updates; restarts) offer
+  a backup with `ha_manage_backup` and wait for the user's answer. The guard asks too and names the age of
+  the last automatic backup; in Codex approve as above.
 - Never edit `.storage/`. YAML only through `ha_config_set_yaml`; check its preview diff first.
 - The mirror and inventory folders are generated: never edit them by hand.
 - The MCP server URL contains a secret: never write it into the project.

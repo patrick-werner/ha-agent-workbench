@@ -23,6 +23,7 @@ Standard library only, Python 3.11+.
 from __future__ import annotations
 
 import csv
+import datetime
 import fnmatch
 import hashlib
 import json
@@ -48,6 +49,7 @@ READ_ACTIONS = {"get", "list", "view", "diff", "export", "search", "info", "stat
 # Parameters that make a set_script / set_automation call run actions right away.
 RUN_KEYS = ("run", "run_sequence", "run_actions", "execute", "trigger", "activate")
 MIRROR_META = "_meta.md"
+BACKUP_SENSOR = "sensor.backup_last_successful_automatic_backup"
 
 
 class Ctx:
@@ -483,11 +485,74 @@ def guarded_via_mirror(ctx: Ctx, refs: set[str]) -> list[str]:
     return sorted(hits)
 
 
-def needs_approval(ctx: Ctx, keys: list[str], why: str) -> None:
+def describe_save(inp: dict) -> str:
+    """What the user approves when an automation is saved: its triggers, or the change made to it."""
+    short = lambda v, n=100: (s if len(s := json.dumps(v, ensure_ascii=False, separators=(",", ":"))) <= n  # noqa: E731
+                              else s[:n - 3] + "...")
+    cfg = inp.get("config")
+    if isinstance(cfg, dict):
+        if isinstance(cfg.get("use_blueprint"), dict):
+            return f"From blueprint {cfg['use_blueprint'].get('path')}, inputs {short(cfg['use_blueprint'].get('input'), 300)}"
+        trig = cfg.get("triggers", cfg.get("trigger")) or []
+        trig = trig if isinstance(trig, list) else [trig]
+        more = f" and {len(trig) - 3} more" if len(trig) > 3 else ""
+        return ("Runs on: " + "; ".join(short(t) for t in trig[:3]) + more) if trig else "Has no triggers"
+    if text(inp.get("python_transform")):
+        return "Change: " + inp["python_transform"][:300]
+    if inp.get("take_control_of_blueprint"):
+        return "Takes control of its blueprint (same behaviour, now editable)"
+    return "Switches it on" if inp.get("enabled") is True else ""
+
+
+def irreversible(tool: str, inp: dict) -> tuple[list[str], str] | None:
+    """Approval keys and a description for calls that are hard or impossible to undo."""
+    ids = lambda v: [v] if isinstance(v, str) and v else [x for x in v or [] if isinstance(x, str)] if isinstance(v, list) else []  # noqa: E731
+    action = text(inp.get("action")).lower()
+    if tool == "ha_remove_entity":
+        keys, what = [f"remove:{e}" for e in ids(inp.get("entity_id"))], "Removing entities from the registry"
+    elif tool == "ha_remove_device":
+        keys, what = [f"remove:device:{text(inp.get('device_id'))}"], "Removing a device and possibly its entities"
+    elif tool == "ha_remove_helpers_integrations":
+        keys, what = [f"remove:{text(inp.get('target'))}"], "Removing a helper or integration with all its entities"
+    elif tool == "ha_remove_area_or_floor":
+        keys, what = [f"remove:{text(inp.get('kind')) or 'area'}:{text(inp.get('id'))}"], "Removing an area or floor unassigns what is in it"
+    elif tool == "ha_config_delete_dashboard":
+        keys, what = [f"remove:dashboard:{text(inp.get('url_path'))}"], "Deleting a dashboard"
+    elif tool == "ha_delete_file":
+        keys, what = [f"remove:file:{text(inp.get('path'))}"], "Deleting a file in the HA config"
+    elif tool == "ha_restart":
+        keys, what = ["restart"], "Restarting Home Assistant stops all automations for minutes"
+    elif tool == "ha_manage_updates" and action == "install":
+        keys = [f"update:{x}" for x in ids(inp.get("entity_ids")) + ids(inp.get("categories"))] or ["update:all"]
+        what = "Installing updates; Core and OS updates restart HA and are not simply rolled back"
+    elif tool == "ha_manage_app" and action == "uninstall":
+        keys, what = [f"app:uninstall:{text(inp.get('slug'))}"], "Uninstalling an app (add-on) deletes its data"
+    elif tool == "ha_manage_hacs" and action == "remove":
+        keys, what = [f"hacs:remove:{text(inp.get('repository_id'))}"], "Removing a HACS repository deletes its files"
+    else:
+        return None
+    return [k.lower().replace(" ", "_") for k in keys], what
+
+
+def last_backup(ctx: Ctx) -> str:
+    """Age of the last automatic backup, from the backup integration's sensor; empty if not available."""
+    try:
+        sys.path.insert(0, str(Path(__file__).parent))
+        from haclient import Client, resolve_url
+        line = Client(resolve_url(ctx.cfg.server_name), timeout=5).state(BACKUP_SENSOR)
+        stamp = datetime.datetime.fromisoformat(line.split(": ", 1)[1].strip())
+        hours = (datetime.datetime.now(datetime.timezone.utc) - stamp).total_seconds() / 3600
+        return (f"Last automatic backup {hours:.0f} hours ago." if hours < 48 else
+                f"Last automatic backup {hours / 24:.0f} days ago.")
+    except (Exception, SystemExit):  # no sensor, HA unreachable: say nothing about backups
+        return "No backup time found."
+
+
+def needs_approval(ctx: Ctx, keys: list[str], why: str, detail: str = "") -> None:
     """Claude Code: ask. Codex: allow if every key has a fresh approval (consumed), else deny with instructions."""
     if not ctx.codex:
         emit(hookSpecificOutput={"hookEventName": "PreToolUse", "permissionDecision": "ask",
-                                 "permissionDecisionReason": f"{why}: {', '.join(keys)}"})
+                                 "permissionDecisionReason": f"{why}: {', '.join(keys)}" + (f". {detail}" if detail else "")})
         return
     approvals = load_approvals(ctx.root)
     if all(k in approvals for k in keys):
@@ -495,7 +560,7 @@ def needs_approval(ctx: Ctx, keys: list[str], why: str) -> None:
             approvals.pop(k)
         write_json(approvals_file(ctx.root), approvals)
         return
-    reason = (f"{why}: {', '.join(keys)}. Stop and ask the user for explicit approval of exactly this action. "
+    reason = (f"{why}: {', '.join(keys)}. " + (f"{detail}. " if detail else "") + "Stop and ask the user for explicit approval of exactly this action. "
               f"Only after they approve, run `{ctx.cli} approve {' '.join(keys)}` in the project folder and retry the same call")
     emit(hookSpecificOutput={"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason})
 
@@ -525,7 +590,11 @@ def pre(ctx: Ctx) -> None:
                         "enable it only when the user asked for exactly this")
                 if indirect:
                     why += f" (reached through {', '.join(sorted(refs))})"
-                needs_approval(ctx, sorted(set(keys) | set(indirect)), why)
+                needs_approval(ctx, sorted(set(keys) | set(indirect)), why, describe_save(inp))
+        elif ctx.cfg.confirm_irreversible and (hit := irreversible(tool, inp)):
+            keys, what = hit
+            needs_approval(ctx, keys, what, last_backup(ctx) + " Offer a backup (ha_manage_backup) and go ahead only "
+                           "on the user's explicit request")
         elif tool == "ha_manage_backup":
             action = text(inp.get("action"))
             if action in ctx.cfg.confirm_backup_actions:
