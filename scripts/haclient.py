@@ -9,8 +9,9 @@ Library use:
 
 Command line, one line per result, much shorter than a chat tool call:
     python3 haclient.py state sensor.a sensor.b [--attrs x,y]
-    python3 haclient.py stats sensor.a [--type mean] [--start 7d] [--period day]
-    python3 haclient.py tools                     list the server's tools
+    python3 haclient.py stats sensor.a [sensor.b ...] [--type mean] [--start 7d] [--period day] [--hours 10-14]
+    python3 haclient.py history sensor.a [sensor.b ...] [--start 24h] [--end T] [--summary] [--max 200]
+    python3 haclient.py tools                    list the server's tools
 
 The server URL usually contains a secret and is never written to the project.
 It is looked up in this order:
@@ -200,22 +201,99 @@ class Client:
             lines.append(f"{e}: {s['state']}" + (f" ({', '.join(parts)})" if parts else ""))
         return "\n".join(lines)
 
-    def stats(self, entity: str, kind: str = "mean", start: str = "7d", period: str = "day") -> str:
-        """Long-term statistics as lines "time  value".
+    def stats(self, entity: str | list[str], kind: str = "mean", start: str = "7d", period: str = "day",
+              hours: set[int] | None = None) -> str:
+        """Long-term statistics as lines "time  value"; for several entities a table, one column each.
 
         kind: mean, min, max, sum, state, change. Counters (total_increasing) have no max, use change.
         start: ISO time or relative like 24h, 7d. period: 5minute, hour, day, week, month, year.
+        hours: keep only periods starting in these hours of the day (hour and 5minute periods).
         """
-        r = self.call("ha_get_history", source="statistics", entity_ids=entity, start_time=start, period=period,
+        ids = [entity] if isinstance(entity, str) else list(entity)
+        r = self.call("ha_get_history", source="statistics", entity_ids=ids, start_time=start, period=period,
                       statistic_types=[kind], limit=1000, fields=["entities"])
         r = r.get("data", r)
         fmt = "%Y-%m-%d" if period in ("day", "week", "month", "year") else "%Y-%m-%d %H:%M"
-        lines = []
+        table: dict[dt.datetime, dict[str, float]] = {}
         for e in r.get("entities", []):
             for s in e.get("statistics", []):
                 if s.get(kind) is not None:
-                    lines.append(f"{dt.datetime.fromtimestamp(s['start'] / 1000).strftime(fmt)}  {round(s[kind], 3)}")
+                    t = dt.datetime.fromtimestamp(s["start"] / 1000)
+                    table.setdefault(t, {})[e.get("entity_id", ids[0])] = round(s[kind], 3)
+        if hours and period in ("hour", "5minute"):
+            table = {t: v for t, v in table.items() if t.hour in hours}
+        if len(ids) == 1:
+            return "\n".join(f"{t.strftime(fmt)}  {v[ids[0]]}" for t, v in sorted(table.items()) if ids[0] in v)
+        rows = [f"{t.strftime(fmt)}  " + "  ".join(str(v.get(e, "-")) for e in ids) for t, v in sorted(table.items())]
+        return "\n".join([f"time  {'  '.join(ids)}", *rows]) if rows else ""
+
+    def history(self, entity_ids: list[str], start: str = "24h", end: str | None = None, summary: bool = False,
+                max_lines: int = 200) -> str:
+        """State changes as lines "time  state" ("time  entity  state" for several entities), oldest first.
+
+        summary: one line per entity with the number of changes and the time spent in each state.
+        max_lines: keep the newest lines and say how many were left out.
+        """
+        kw: dict = {"start_time": start, "fields": ["entities"]}
+        if end:
+            kw["end_time"] = end
+        if summary:
+            r = self.call("ha_get_history", entity_ids=list(entity_ids), summary=True, limit=50, **kw)
+            r = r.get("data", r)
+            lines = []
+            for e in r.get("entities", []):
+                s = e.get("summary") or {}
+                states = sorted((s.get("states") or {}).items(), key=lambda kv: -(kv[1].get("duration_s") or 0))
+                parts = [f"{k} {duration(v.get('duration_s') or 0)} ({v.get('periods', 0)}x)" for k, v in states]
+                lines.append(f"{e.get('entity_id')}: {s.get('changes', 0)} changes; " + ", ".join(parts))
+            return "\n".join(lines)
+        rows: list[tuple[dt.datetime, str, str]] = []
+        for eid in entity_ids:
+            offset, last = 0, None
+            while True:  # ha-mcp pages only with a single entity
+                r = self.call("ha_get_history", entity_ids=eid, order="asc", limit=1000, offset=offset, **kw)
+                r = r.get("data", r)
+                e = (r.get("entities") or [{}])[0]
+                for s in e.get("states", []):
+                    stamp = s.get("last_changed") or s.get("last_updated")
+                    if not stamp or s.get("state") == last:
+                        continue
+                    last = s.get("state")
+                    rows.append((dt.datetime.fromisoformat(stamp).astimezone(), eid, str(last)))
+                if not e.get("has_more"):
+                    break
+                offset = e.get("next_offset") or offset + 1000
+        rows.sort(key=lambda x: x[0])
+        skipped = max(0, len(rows) - max_lines)
+        lines = [f"{t.strftime('%Y-%m-%d %H:%M:%S')}  " + (f"{eid}  " if len(entity_ids) > 1 else "") + state
+                 for t, eid, state in rows[skipped:]]
+        if skipped:
+            lines.insert(0, f"({skipped} older changes left out: shorter --start, --max or --summary)")
         return "\n".join(lines)
+
+
+def duration(seconds: float) -> str:
+    """Compact duration: 45s, 12m, 3h05m, 2d04h."""
+    s = int(round(seconds))
+    if s < 60:
+        return f"{s}s"
+    if s < 3600:
+        return f"{s // 60}m"
+    if s < 86400:
+        return f"{s // 3600}h{s % 3600 // 60:02d}m"
+    return f"{s // 86400}d{s % 86400 // 3600:02d}h"
+
+
+def hour_set(spec: str) -> set[int]:
+    """'10-14' or '6-9,17-20' -> hours of the day, inclusive."""
+    hours: set[int] = set()
+    for part in spec.split(","):
+        a, _, b = part.strip().partition("-")
+        lo, hi = int(a), int(b or a)
+        if not (0 <= lo <= hi <= 23):
+            raise SystemExit(f"--hours: {part!r} is not a range of hours 0-23")
+        hours |= set(range(lo, hi + 1))
+    return hours
 
 
 STORAGE_HELPERS = ["input_boolean", "input_button", "input_datetime", "input_number",
@@ -246,18 +324,28 @@ def main() -> None:
     s = sub.add_parser("state", help="states, one line each")
     s.add_argument("entity", nargs="+")
     s.add_argument("--attrs", help="comma-separated attribute names")
-    st = sub.add_parser("stats", help="long-term statistics per period")
-    st.add_argument("entity")
+    st = sub.add_parser("stats", help="long-term statistics per period, a column per entity")
+    st.add_argument("entity", nargs="+")
     st.add_argument("--type", default="mean", choices=["mean", "min", "max", "sum", "state", "change"])
     st.add_argument("--start", default="7d")
     st.add_argument("--period", default="day", choices=["5minute", "hour", "day", "week", "month", "year"])
+    st.add_argument("--hours", help="only these hours of the day, e.g. 10-14 or 6-9,17-20 (hour and 5minute periods)")
+    h = sub.add_parser("history", help="state changes, one line each")
+    h.add_argument("entity", nargs="+")
+    h.add_argument("--start", default="24h", help="ISO time or relative: 30min, 6h, 2d (history keeps ~10 days)")
+    h.add_argument("--end", help="ISO time, default now")
+    h.add_argument("--summary", action="store_true", help="number of changes and time per state instead of lines")
+    h.add_argument("--max", type=int, default=200, help="at most this many lines, the newest (default 200)")
     sub.add_parser("tools", help="list tool names")
     a = ap.parse_args()
+    hours = hour_set(a.hours) if getattr(a, "hours", None) else None
     c = Client()
     if a.cmd == "state":
         print(c.state(*a.entity, attrs=a.attrs.split(",") if a.attrs else None))
     elif a.cmd == "stats":
-        print(c.stats(a.entity, a.type, a.start, a.period) or "(no values)")
+        print(c.stats(a.entity, a.type, a.start, a.period, hours) or "(no values)")
+    elif a.cmd == "history":
+        print(c.history(a.entity, a.start, a.end, a.summary, a.max) or "(no changes)")
     else:
         print("\n".join(sorted(t["name"] for t in c.list_tools())))
 

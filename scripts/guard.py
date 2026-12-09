@@ -5,6 +5,7 @@
                                   sirens, garage doors and gates, and before restoring or deleting backups
     guard.py post    PostToolUse  remembers what a change in HA still needs: mirror, inventory, changelog
     guard.py stop    Stop         reminds of whatever is still missing, once per set of open items
+    guard.py session SessionStart reports what changed in HA since the last mirror pull (`mirror --check`)
     guard.py approve KEY...       allow the next guarded call on these keys once (Codex, see below)
 
 Hooks only act in projects with a .ha-workbench.toml (see wbconfig.py); everywhere else they do nothing.
@@ -28,6 +29,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -627,6 +629,43 @@ def stop(ctx: Ctx) -> None:
          + ". If it is already done or deliberately skipped, say so briefly and finish.")
 
 
+# ---------- session start ----------
+
+SESSION_TIMEOUT = 20
+DRIFT_LINE = re.compile(r"^\s+(new|changed|removed)\s+(\S.*)$")
+
+
+def session(ctx: Ctx) -> None:
+    """Report what differs between HA and the mirror, e.g. changes made in the HA UI since the last pull."""
+    if not ctx.cfg.session_check or not (ctx.cfg.mirror_path / MIRROR_META).exists():
+        return
+    script = str(PLUGIN_ROOT / "scripts" / "mirror.py")
+    import importlib.util
+    if importlib.util.find_spec("yaml"):
+        cmd = [sys.executable, script, "--check"]
+    elif shutil.which("uv"):
+        cmd = ["uv", "run", "--quiet", "--script", script, "--check"]
+    else:
+        return
+    try:
+        r = subprocess.run(cmd, cwd=ctx.root, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                           timeout=SESSION_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return
+    if r.returncode != 1:  # 0: in sync; anything else: HA unreachable or similar, not worth a message
+        return
+    drift = [f"{m.group(1)} {m.group(2).strip()}" for z in r.stdout.splitlines() if (m := DRIFT_LINE.match(z))]
+    if not drift:
+        return
+    cli = "ha-wb" if os.environ.get("CLAUDE_PLUGIN_ROOT") and not ctx.codex else str(PLUGIN_ROOT / "bin" / "ha-wb")
+    shown = "; ".join(drift[:15]) + (f"; and {len(drift) - 15} more" if len(drift) > 15 else "")
+    emit(hookSpecificOutput={"hookEventName": "SessionStart", "additionalContext":
+         f"ha-agent-workbench: Home Assistant differs from the mirror in {len(drift)} file(s), probably changed "
+         f"outside this folder (e.g. in the HA UI) since the last pull: {shown}. The mirror and the guard, which "
+         f"reads it, are out of date until `{cli} mirror` runs. Tell the user briefly at a fitting moment; pull "
+         f"before relying on the mirror, and log the reason with `{cli} note log` if the user knows it."})
+
+
 # ---------- approve (CLI) ----------
 
 def approve(keys: list[str]) -> None:
@@ -661,7 +700,7 @@ def main() -> None:
         cfg = wbconfig.load(start, required=False)
         if cfg is None:
             return
-        {"pre": pre, "post": post, "stop": stop}[sys.argv[1]](Ctx(payload, cfg))
+        {"pre": pre, "post": post, "stop": stop, "session": session}[sys.argv[1]](Ctx(payload, cfg))
     except SystemExit as e:
         print(f"ha-agent-workbench: {e}", file=sys.stderr)
     except Exception as e:  # a hook must never break the agent's tool call

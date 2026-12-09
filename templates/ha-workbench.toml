@@ -28,6 +28,7 @@
 # Guard hooks
 # protect_generated = true      # deny hand edits in mirror_dir and inventory_dir
 # journal_required = true       # remind to log every change made in HA
+# session_check = true          # at session start, report what changed in HA since the last mirror pull
 # confirm_domains = ["lock", "alarm_control_panel", "valve", "siren"]
 # confirm_device_classes = { cover = ["garage", "gate", "door"] }   # needs the inventory
 # confirm_entities = []         # glob patterns, e.g. ["switch.pool_pump*"]

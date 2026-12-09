@@ -4,7 +4,8 @@
 
 data.json keys: automations {id: config}, scripts {id: config}, dashboards {url_path: config},
 helpers {type: [items]}, entities [{entity_id, ...}], areas [...], devices [...], states {...},
-fail {tool: "error text"}  (that tool answers with isError), empty [domain...] (ha_search returns nothing).
+fail {tool: "error text"}  (that tool answers with isError), empty [domain...] (ha_search returns nothing),
+statistics {entity: [{start: ms, mean: ...}]}, history {entity: [{state, last_changed}]}, summaries {entity: {...}}.
 """
 
 import json
@@ -72,6 +73,21 @@ def tool(name: str, a: dict, d: dict):
         return {"labels": []}, None
     if name == "ha_get_app":
         return {"addons": []}, None
+    if name == "ha_get_history":
+        ids = [a["entity_ids"]] if isinstance(a["entity_ids"], str) else a["entity_ids"]
+        if a.get("source") == "statistics":
+            return {"entities": [{"entity_id": e, "statistics": d.get("statistics", {}).get(e, [])} for e in ids]}, None
+        if a.get("summary"):
+            return {"entities": [{"entity_id": e, "summary": d.get("summaries", {}).get(e, {})} for e in ids]}, None
+        if len(ids) > 1 and a.get("offset"):
+            return None, "offset needs a single entity"
+        out = []
+        for e in ids:
+            rows, off, lim = d.get("history", {}).get(e, []), a.get("offset") or 0, a.get("limit") or 100
+            more = off + lim < len(rows)
+            out.append({"entity_id": e, "states": rows[off:off + lim], "has_more": more,
+                        "next_offset": off + lim if more else None})
+        return {"entities": out}, None
     if name == "ha_get_state":
         return {"data": {"states": {e: d.get("states", {}).get(e, {}) for e in a["entity_id"]}}}, None
     return {}, None

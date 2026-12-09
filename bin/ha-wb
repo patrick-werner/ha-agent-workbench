@@ -17,7 +17,7 @@ need_uv() {
 cmd="${1:-help}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
-  state|stats|tools) exec python3 "$scripts/haclient.py" "$cmd" "$@" ;;
+  state|stats|history|tools) exec python3 "$scripts/haclient.py" "$cmd" "$@" ;;
   mirror)            need_uv mirror; exec uv run --quiet --script "$scripts/mirror.py" "$@" ;;
   inventory)         exec python3 "$scripts/inventory.py" "$@" ;;
   note)              exec python3 "$scripts/notes.py" "$@" ;;
@@ -31,8 +31,12 @@ case "$cmd" in
 ha-wb <command> [args]
 
   state ENTITY... [--attrs a,b]           current states, one line each
-  stats ENTITY [--type change] [--start 7d] [--period day]
-                                          long-term statistics, one line per period
+  stats ENTITY... [--type change] [--start 7d] [--period day] [--hours 10-14]
+                                          long-term statistics, one line per period,
+                                          a column per entity
+  history ENTITY... [--start 24h] [--summary] [--max 200]
+                                          state changes, one line each; --summary:
+                                          changes and time per state
   tools                                   tool names of the ha-mcp server
   mirror [--check] [KIND|automation.ID]   pull HA objects into the mirror folder
   inventory                               regenerate the inventory folder

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import socket
@@ -188,6 +189,48 @@ def test_state_one_line_each(ha, project):
     assert r.stdout.splitlines() == ["sun.sun: above_horizon", "light.nowhere: (missing)"]
 
 
+# ---------- stats and history ----------
+
+def local(h: int, m: int = 0, s: int = 0) -> dt.datetime:
+    return dt.datetime(2026, 1, 10, h, m, s).astimezone()
+
+
+def test_stats_table_for_several_entities_and_hours(ha, project):
+    data, url = ha
+    ms = lambda h: int(local(h).timestamp() * 1000)  # noqa: E731
+    update(data, statistics={"sensor.a": [{"start": ms(h), "mean": h + 0.5} for h in (9, 10, 11)],
+                             "sensor.b": [{"start": ms(10), "mean": 2.0}]})
+    r = wb(project, url, "haclient.py", "stats", "sensor.a", "--period", "hour", "--hours", "10-11")
+    assert r.stdout.splitlines() == ["2026-01-10 10:00  10.5", "2026-01-10 11:00  11.5"]
+    r = wb(project, url, "haclient.py", "stats", "sensor.a", "sensor.b", "--period", "hour")
+    assert r.stdout.splitlines() == ["time  sensor.a  sensor.b", "2026-01-10 09:00  9.5  -",
+                                     "2026-01-10 10:00  10.5  2.0", "2026-01-10 11:00  11.5  -"]
+    assert wb(project, url, "haclient.py", "stats", "sensor.a", "--hours", "9-25").returncode != 0
+
+
+def test_history_lines_paging_and_limit(ha, project):
+    data, url = ha
+    rows = [{"state": "off" if i % 2 else "on", "last_changed": (local(8) + dt.timedelta(minutes=i)).isoformat()}
+            for i in range(1200)]
+    rows.insert(1, {"state": "on", "last_changed": local(8, 0, 30).isoformat()})  # repeated state, dropped
+    update(data, history={"switch.pump": rows, "sensor.mode": [{"state": "eco", "last_changed": local(8, 1, 5).isoformat()}]})
+    r = wb(project, url, "haclient.py", "history", "switch.pump", "--max", "1200")
+    lines = r.stdout.splitlines()
+    assert len(lines) == 1200 and lines[0] == "2026-01-10 08:00:00  on" and lines[1] == "2026-01-10 08:01:00  off"
+    r = wb(project, url, "haclient.py", "history", "switch.pump", "sensor.mode", "--max", "3")
+    assert r.stdout.splitlines()[0].startswith("(1198 older changes left out")
+    r = wb(project, url, "haclient.py", "history", "sensor.mode", "switch.pump", "--max", "1500")
+    assert "2026-01-10 08:01:00  switch.pump  off\n2026-01-10 08:01:05  sensor.mode  eco" in r.stdout
+
+
+def test_history_summary(ha, project):
+    data, url = ha
+    update(data, summaries={"climate.hall": {"changes": 3, "states": {
+        "heat": {"periods": 2, "duration_s": 5400}, "off": {"periods": 1, "duration_s": 45}}}})
+    r = wb(project, url, "haclient.py", "history", "climate.hall", "--summary")
+    assert r.stdout.strip() == "climate.hall: 3 changes; heat 1h30m (2x), off 45s (1x)"
+
+
 # ---------- notes ----------
 
 def test_notes_log_todo_done(project):
@@ -239,3 +282,31 @@ def test_doctor_checks_connection_before_init(ha, project):
     r = wb(project, url, "doctor.py")
     assert r.returncode == 1
     assert "FAIL  config" in r.stdout and "ha-mcp reachable" in r.stdout
+
+
+# ---------- session start hook ----------
+
+def session_hook(project, url):
+    payload = {"session_id": "s1", "cwd": str(project), "hook_event_name": "SessionStart", "source": "startup"}
+    env = {**os.environ, "HA_MCP_URL": url, "HOME": str(project.parent), "CLAUDE_PLUGIN_ROOT": str(ROOT),
+           "CLAUDE_PLUGIN_DATA": str(project.parent / "data")}
+    r = subprocess.run([sys.executable, str(SCRIPTS / "guard.py"), "session"], input=json.dumps(payload),
+                       capture_output=True, text=True, env=env, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"] if r.stdout.strip() else None
+
+
+def test_session_start_reports_changes_made_outside(ha, project):
+    data, url = ha
+    assert session_hook(project, url) is None  # no mirror yet: nothing to compare
+    wb(project, url, "mirror.py")
+    assert session_hook(project, url) is None  # in sync: silent
+    autos = json.loads(data.read_text())["automations"]
+    autos["porch_light"]["alias"] = "Porch light (changed in UI)"
+    update(data, automations=autos)
+    msg = session_hook(project, url)
+    assert "changed automations/porch_light.yaml" in msg and "`ha-wb mirror`" in msg
+    assert session_hook(project, "http://127.0.0.1:9/mcp") is None  # HA unreachable: silent
+    cfg = project / ".ha-workbench.toml"
+    cfg.write_text(cfg.read_text() + "session_check = false\n")
+    assert session_hook(project, url) is None

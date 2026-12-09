@@ -30,10 +30,10 @@ meanwhile. ha-agent-workbench turns a folder into the agent's workbench:
 | | |
 |---|---|
 | 🗂️ **Inventory** | Every entity, device, area and helper in plain files. The agent finds `light.kitchen_counter` with `grep`, not with a search call. |
-| 🪞 **Mirror** | Automations, scripts, scenes, dashboards, helpers and YAML files pulled into git, read-only. You see every change, including the ones made in the HA UI. |
+| 🪞 **Mirror** | Automations, scripts, scenes, dashboards, helpers and YAML files pulled into git, read-only. You see every change, including the ones made in the HA UI: each session starts with a note of what changed there since the last pull. |
 | 📓 **Change journal** | A changelog that says why each change was made, plus a backlog. |
 | 🛡️ **Guard hooks** | Locks, alarms, valves, sirens, garage doors, gates and backup restore/delete need your explicit OK. Generated files stay read-only. The agent is reminded to mirror and log before it finishes. |
-| ⚡ **Compact CLI** | `ha-wb` returns states and statistics as one line each, and takes dashboard screenshots so the agent can check its own work. |
+| ⚡ **Compact CLI** | `ha-wb` returns states, state changes and statistics as one line each (statistics of several entities as one table), and takes dashboard screenshots so the agent can check its own work. |
 
 Home Assistant stays the single source of truth: nothing in the folder is ever written back to HA.
 
@@ -132,6 +132,7 @@ Measured on a real instance with 1,676 entities, one sample each (tokens ≈ byt
 | Find an entity | `grep` the inventory: ~120 | `ha_search`: ~370–490 | 3–4× |
 | Read 3 states | `ha-wb state`: ~20 | `ha_get_state`: ~4,000 (default), ~130 (`fields=["state"]`) | 6–200× |
 | 7 days of statistics | `ha-wb stats`: ~36 | `ha_get_history`: ~400 | 11× |
+| 24 h of state changes (25 changes) | `ha-wb history`: ~310, with `--summary`: ~60 | `ha_get_history`: ~1,190 | 4–20× |
 | Read an automation | mirror file: ~370 | `ha_config_get_automation`: ~730 | 2× |
 
 Pulling the whole inventory or mirror costs nothing in the chat: `ha-wb` does it outside the context.
@@ -159,6 +160,7 @@ Keep this repository **private**: it describes your home.
 | stores the MCP URL or any token in your folder | approval before a backup is restored or deleted |
 | sends data anywhere but your own ha-mcp server | read-only `inventory/` and `ha/` (Edit, Write, `apply_patch`, shell writes) |
 | breaks a tool call because of its own error | a reminder to mirror and log after changes |
+| pulls the mirror on its own | at session start, a note of what changed in HA since the last pull |
 
 <details>
 <summary>What exactly is guarded, and the limits</summary>
@@ -173,7 +175,7 @@ object in the local mirror, follows the scripts it calls, and asks if any of the
 entity. No other tool can do this, because no other tool has the mirror.
 
 Limits: a script or automation that HA runs later on its own (a trigger, a schedule) is not checked; the
-guard reads the mirror as it is, so pull it after changes; a script that only *checks* a lock's state still
+guard reads the mirror as it is, so pull it after changes (each session start reports when HA and the mirror differ); a script that only *checks* a lock's state still
 counts as touching the lock.
 </details>
 
@@ -182,7 +184,8 @@ counts as touching the lock.
 | Command | Does |
 |---|---|
 | `ha-wb state sensor.a sensor.b [--attrs a,b]` | current states, one line each |
-| `ha-wb stats sensor.a [--type change] [--start 7d] [--period day]` | long-term statistics, one line per period |
+| `ha-wb stats sensor.a [sensor.b …] [--type change] [--start 7d] [--period day] [--hours 10-14]` | long-term statistics, one line per period, a column per entity |
+| `ha-wb history sensor.a [sensor.b …] [--start 24h] [--summary] [--max 200]` | state changes, one line each; `--summary`: changes and time per state |
 | `ha-wb mirror [--check] [kind \| automation.<id>]` | pull into the mirror, or report drift |
 | `ha-wb inventory` | regenerate the inventory |
 | `ha-wb note log "Text"` / `todo "Section" "Text"` / `done "Start"` | changelog and backlog |

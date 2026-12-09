@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- `ha-wb history`: state changes, one line each, for one or several entities; `--summary` gives the number
+  of changes and the time per state. About 4 to 20 times fewer tokens than `ha_get_history`.
+- `ha-wb stats` takes several entities and prints one table, a column each; `--hours 10-14` keeps only those
+  hours of the day.
+- Session start hook: reports objects that differ between HA and the mirror, e.g. edits in the HA UI since
+  the last pull, so the agent (and the guard, which reads the mirror) does not work from a stale copy.
+  Silent when in sync or when HA is unreachable; turn off with `session_check = false`.
+
 ## 0.2.1 (2026-12-09)
 
 - README: how to connect ha-mcp (server name `home-assistant`, HTTP, keep the URL out of the project) and

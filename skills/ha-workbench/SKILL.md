@@ -26,8 +26,10 @@ If something does not work (no connection, missing tools, hooks silent), run `ha
 
 - Current states: `ha-wb state sensor.a sensor.b [--attrs a,b]`, one line per entity.
   As a chat tool call: `ha_get_state` with a list and `fields=["state"]`.
-- Statistics: `ha-wb stats <entity> [--type mean|min|max|change] [--start 7d] [--period hour|day]`.
-  Counters (`total_increasing`) need `--type change`.
+- Statistics: `ha-wb stats <entity>... [--type mean|min|max|change] [--start 7d] [--period hour|day] [--hours 10-14]`.
+  Several entities give one table, a column each. Counters (`total_increasing`) need `--type change`.
+- State changes: `ha-wb history <entity>... [--start 24h] [--end T]`, one line per change (raw history
+  keeps about 10 days). `--summary` gives the number of changes and the time spent in each state.
 - `ha_get_overview` only with `fields`; `ha_search` only with `result_fields`.
 - Bulk data (inventory, mirror, drift) never through chat tool calls, always through `ha-wb`.
 - Before renaming or deleting, also `ha_search` the exact entity id: the mirror does not cover everything.
@@ -46,7 +48,9 @@ If something does not work (no connection, missing tools, hooks silent), run `ha
 5. New quirk learned: add it to `docs/gotchas/<topic>.md` right away.
 6. Dashboards: check visually with `ha-wb screenshot <url_path> [--view v] [--mobile] [--dark]` and look at the PNG.
 
-The hooks remind you at the end of a turn if a mirror pull or the changelog entry is missing. If the
+At session start a hook reports objects that differ between HA and the mirror (usually edits in the HA UI):
+mention them to the user and pull before relying on the mirror. The hooks remind you at the end of a turn if a
+mirror pull or the changelog entry is missing. If the
 reminder is wrong (already done, or deliberately skipped), say so briefly and finish.
 
 ## 4. Safety
