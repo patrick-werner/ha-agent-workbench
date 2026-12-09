@@ -19,9 +19,9 @@
 # done_marker = "done"          # ticked items end with "(done YYYY-MM-DD)"; set your own word, e.g. "erledigt"
 # no_area_name = "_no_area"     # area_id used in the inventory for entities without an area
 
-# What `ha-wb mirror` pulls. Also available: "bubble" (Bubble Card modules).
-# "yaml" needs ha-mcp's file tools enabled.
-# mirror_kinds = ["automations", "scripts", "scenes", "dashboards", "helpers", "yaml"]
+# What `ha-wb mirror` pulls. Also available: "zones" (contains your home's coordinates, so it is off by default)
+# and "bubble" (Bubble Card modules). "yaml" needs ha-mcp's file tools enabled.
+# mirror_kinds = ["automations", "scripts", "scenes", "dashboards", "helpers", "energy", "resources", "yaml"]
 # extra_dashboards = ["default"]
 # yaml_dirs = ["packages/", "custom_templates/", "themes/", "dashboards/", "blueprints/"]
 # yaml_skip_prefixes = ["blueprints/automation/homeassistant/", "blueprints/script/homeassistant/", "blueprints/template/homeassistant/"]

@@ -633,9 +633,21 @@ def pre(ctx: Ctx) -> None:
 
 # ---------- post ----------
 
-def follow_up(ctx: Ctx, tool: str, inp: dict) -> tuple[str, str] | None:
-    """(key, command) for the step a change through this ha-mcp tool still needs, or None."""
+def follow_up(ctx: Ctx, tool: str, inp: dict) -> list[tuple[str, str]]:
+    """[(key, command)] for the steps a change through this ha-mcp tool still needs."""
     cli = ctx.cli
+    kinds = ctx.cfg.mirror_kinds
+    if tool == "ha_manage_energy_prefs":
+        return [("energy", f"{cli} mirror energy")] if "energy" in kinds else []
+    if re.fullmatch(r"ha_config_(set|delete)_dashboard_resource", tool):
+        return [("resources", f"{cli} mirror resources")] if "resources" in kinds else []
+    if re.fullmatch(r"ha_(set|remove)_zone", tool):  # zones are entities too
+        return [("zones", f"{cli} mirror zones")] * ("zones" in kinds) + [("inventory", f"{cli} inventory")]
+    step = _follow_up(cli, tool, inp)
+    return [step] if step else []
+
+
+def _follow_up(cli: str, tool: str, inp: dict) -> tuple[str, str] | None:
     m = re.fullmatch(r"ha_config_(?:set|remove)_(automation|script|scene)", tool)
     if m:
         kind = m.group(1)
@@ -658,7 +670,9 @@ def follow_up(ctx: Ctx, tool: str, inp: dict) -> tuple[str, str] | None:
 def changes_ha(tool: str, inp: dict) -> bool:
     if NO_FOLLOW_UP.search(tool):
         return False
-    if tool.startswith("ha_manage_") and text(inp.get("action")).lower() in READ_ACTIONS:
+    if tool.startswith("ha_manage_") and text(inp.get("action") or inp.get("mode")).lower() in READ_ACTIONS:
+        return False
+    if inp.get("dry_run") is True:
         return False
     return bool(re.match(r"ha_(config_(set|remove|delete)_|set_|remove_|write_file|delete_file|manage_)", tool))
 
@@ -682,9 +696,8 @@ def post(ctx: Ctx) -> None:
         tool, inp = unwrap(tool, inp)
         if changes_ha(tool, inp):
             journal_due(ctx, z)
-            step = follow_up(ctx, tool, inp)
-            if step:
-                z["pending"][step[0]] = step[1]
+            for key, command in follow_up(ctx, tool, inp):
+                z["pending"][key] = command
     elif name == "Bash":
         cmd = text(inp.get("command"))
         calls = invocations(cmd)

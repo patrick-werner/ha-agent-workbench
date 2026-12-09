@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Mirror: new kinds `energy` (Energy dashboard preferences), `resources` (dashboard resources, with the content of
+  inline ones) and `zones` (coordinates and radius, not who is in a zone). `energy` and `resources` are in the
+  default `mirror_kinds`; `zones` is opt-in because the home zone holds the home's location. A kind whose ha-mcp
+  tool is missing is skipped with a note. `ha-wb changes` names them.
+- Guard: changing energy preferences, dashboard resources or zones asks for `ha-wb mirror energy`, `resources` or
+  `zones` (only for mirrored kinds; zones also for the inventory). Before, resources asked for the dashboards and
+  energy for nothing. `mode: get` and `dry_run` calls count as read-only.
+
 ## 0.4.0 (2026-12-09)
 
 - `ha-wb` works with ha-mcp over stdio (`uvx ha-mcp`): it starts the server with the command, arguments and

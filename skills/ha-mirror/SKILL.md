@@ -1,7 +1,7 @@
 ---
 name: ha-mirror
 description: Pull Home Assistant automations, scripts, scenes, dashboards, helpers and YAML files into the workbench mirror folder, or check it for drift. Use when asked to mirror, sync, refresh or check the mirror, or after changes made in the HA UI.
-argument-hint: "[check | automations | scripts | scenes | dashboards | helpers | yaml | bubble | automation.<id> ...]"
+argument-hint: "[check | automations | scripts | scenes | dashboards | helpers | energy | resources | yaml | zones | bubble | automation.<id> ...]"
 ---
 
 Arguments: $ARGUMENTS

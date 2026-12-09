@@ -258,6 +258,8 @@ def test_full_mirror_without_drift_needs_no_log(project):
 
 @pytest.mark.parametrize("tool, inp", [
     ("ha_manage_energy_prefs", {"action": "get"}),
+    ("ha_manage_energy_prefs", {"mode": "get"}),
+    ("ha_manage_energy_prefs", {"mode": "add_device", "stat_consumption": "sensor.fridge_energy", "dry_run": True}),
     ("ha_manage_blueprints", {"action": "list"}),
     ("ha_manage_updates", {"action": "list"}),
 ])
@@ -276,6 +278,30 @@ def test_repo_without_commits_treats_mirror_drift_as_explained(tmp_path, monkeyp
     (proj / "ha" / "a.yaml").write_text("x\n")
     run("post", proj, tool_name="Bash", tool_input={"command": "ha-wb mirror"})
     assert run("stop", proj) is None
+
+
+@pytest.mark.parametrize("kinds, tool, inp, want, not_want", [
+    (None, "ha_manage_energy_prefs", {"mode": "add_device", "stat_consumption": "sensor.fridge_energy"},
+     "mirror energy", "`ha-wb inventory`"),
+    (None, "ha_config_set_dashboard_resource", {"url": "/local/card.js", "resource_type": "module"},
+     "mirror resources", "mirror dashboards"),
+    (None, "ha_set_zone", {"name": "Office"}, "`ha-wb inventory`", "mirror zones"),
+    ('["automations", "zones"]', "ha_set_zone", {"name": "Office"}, "mirror zones", None),
+    ('["automations"]', "ha_manage_energy_prefs", {"mode": "set", "config": {}}, None, "mirror energy"),
+])
+def test_follow_up_for_energy_resources_and_zones(project, kinds, tool, inp, want, not_want):
+    if kinds:
+        cfg = project / ".ha-workbench.toml"
+        cfg.write_text(cfg.read_text() + f"mirror_kinds = {kinds}\n")
+    run("post", project, tool_name=f"mcp__home-assistant__{tool}", tool_input=inp)
+    out = run("stop", project)
+    assert out and out["decision"] == "block"  # every change needs at least a changelog entry
+    if want:
+        assert want in out["reason"]
+    if not_want:
+        assert not_want not in out["reason"]
+    if tool == "ha_set_zone" and kinds:
+        assert "`ha-wb inventory`" in out["reason"]
 
 
 def test_mirror_help_keeps_pending_steps(project):

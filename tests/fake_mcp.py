@@ -7,7 +7,9 @@
 data.json keys: automations {id: config}, scripts {id: config}, dashboards {url_path: config},
 helpers {type: [items]}, entities [{entity_id, ...}], areas [...], devices [...], states {...},
 fail {tool: "error text"}  (that tool answers with isError), empty [domain...] (ha_search returns nothing),
-statistics {entity: [{start: ms, mean: ...}]}, logbook [{entity_id, state, when, context_...}], history {entity: [{state, last_changed}]}, summaries {entity: {...}}.
+statistics {entity: [{start: ms, mean: ...}]}, logbook [{entity_id, state, when, context_...}], history {entity: [{state, last_changed}]}, summaries {entity: {...}},
+energy {energy_sources: [...], ...}, resources [{id, url, type, _content?}], zones [{...}],
+hide [tool...] (left out of tools/list, like an older ha-mcp).
 """
 
 import hashlib
@@ -22,7 +24,8 @@ DATA = Path(sys.argv[2])
 TOOLS = ["ha_search", "ha_config_get_automation", "ha_config_get_script", "ha_config_get_scene",
          "ha_config_get_dashboard", "ha_config_list_helpers", "ha_get_integration", "ha_get_overview",
          "ha_list_floors_areas", "ha_get_entity", "ha_get_device", "ha_call_service", "ha_config_get_label",
-         "ha_get_app", "ha_get_state", "ha_get_history"]
+         "ha_get_app", "ha_get_state", "ha_get_history", "ha_manage_energy_prefs", "ha_config_list_dashboard_resources",
+         "ha_get_zone"]
 
 
 def chash(cfg) -> str:
@@ -98,6 +101,18 @@ def tool(name: str, a: dict, d: dict):
             out.append({"entity_id": e, "states": rows[off:off + lim], "has_more": more,
                         "next_offset": off + lim if more else None})
         return {"entities": out}, None
+    if name == "ha_manage_energy_prefs":
+        cfg = {"energy_sources": [], "device_consumption": [], "device_consumption_water": [], **d.get("energy", {})}
+        return {"success": True, "mode": "get", "config": cfg, "config_hash": chash(cfg)}, None
+    if name == "ha_config_list_dashboard_resources":
+        rows = [r if a.get("include_content") else {k: v for k, v in r.items() if k != "_content"}
+                for r in d.get("resources", [])]
+        off, lim = a.get("offset") or 0, a.get("limit") or 100
+        more = off + lim < len(rows)
+        return {"resources": rows[off:off + lim], "has_more": more, "next_offset": off + lim if more else None,
+                "resource_mode": "storage"}, None
+    if name == "ha_get_zone":
+        return {"success": True, "zones": d.get("zones", []), "count": len(d.get("zones", []))}, None
     if name == "ha_get_state":
         return {"data": {"states": {e: d.get("states", {}).get(e, {}) for e in a["entity_id"]}}}, None
     return {}, None
@@ -111,7 +126,7 @@ def answer(req: dict) -> dict | None:
     if req["method"] == "initialize":
         res = {"protocolVersion": "2025-06-18", "capabilities": {}, "serverInfo": {"name": "fake", "version": "9.9"}}
     elif req["method"] == "tools/list":
-        res = {"tools": [{"name": n} for n in TOOLS]}
+        res = {"tools": [{"name": n} for n in TOOLS if n not in d.get("hide", [])]}
     else:
         data, err = tool(req["params"]["name"], req["params"]["arguments"], d)
         res = ({"content": [{"type": "text", "text": err}], "isError": True} if err

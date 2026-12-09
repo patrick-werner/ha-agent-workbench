@@ -29,6 +29,13 @@ DATA = {
                  {"entity_id": "sun.sun", "friendly_name": "Sun"}],
     "registry": [{"entity_id": "switch.old_plug", "name": "Old plug", "disabled_by": "user"}],
     "states": {"sun.sun": {"state": "above_horizon"}},
+    "energy": {"energy_sources": [{"type": "grid", "stat_energy_from": "sensor.grid_import"}],
+               "device_consumption": [{"stat_consumption": "sensor.fridge_energy", "name": "Fridge"}]},
+    "resources": [{"id": "r2", "url": "/hacsfiles/button-card/button-card.js", "type": "module"},
+                  {"id": "r1", "url": "data:text/css,inline", "type": "css", "_content": ".card { color: red; }"}],
+    "zones": [{"name": "Home", "latitude": 50.0, "longitude": 10.0, "radius": 100, "id": "home",
+               "entity_id": "zone.home", "editable": False, "source": "yaml", "persons": ["person.alex"],
+               "device_trackers": ["device_tracker.phone"]}],
 }
 
 
@@ -92,6 +99,53 @@ def test_full_mirror_writes_every_kind(ha, project):
     body = yaml.safe_load((ha_dir / "automations" / "porch_light.yaml").read_text())
     assert body["alias"] == "Porch light"
     assert (ha_dir / "_meta.md").exists()
+
+
+def test_mirror_energy_resources_and_zones(ha, project):
+    data, url = ha
+    r = wb(project, url, "mirror.py", "energy", "resources", "zones")
+    assert r.returncode == 0, r.stderr
+    ha_dir = project / "ha"
+    energy = yaml.safe_load((ha_dir / "energy" / "prefs.yaml").read_text())
+    assert energy["device_consumption"] == [{"stat_consumption": "sensor.fridge_energy", "name": "Fridge"}]
+    resources = yaml.safe_load((ha_dir / "resources" / "resources.yaml").read_text())
+    assert [x["id"] for x in resources] == ["r2", "r1"]  # by url
+    assert resources[1]["content"] == ".card { color: red; }"
+    zones = yaml.safe_load((ha_dir / "zones" / "zones.yaml").read_text())
+    assert zones[0]["entity_id"] == "zone.home" and zones[0]["radius"] == 100
+    assert "persons" not in zones[0] and "device_trackers" not in zones[0]
+    # who is in a zone is state, not configuration: no drift
+    d = json.loads(data.read_text())
+    d["zones"][0]["persons"] = []
+    d["energy"]["device_consumption"].append({"stat_consumption": "sensor.washer_energy", "name": "Washer"})
+    data.write_text(json.dumps(d))
+    r = wb(project, url, "mirror.py", "--check", "energy", "resources", "zones")
+    assert r.returncode == 1
+    assert "changed  energy/prefs.yaml" in r.stdout and "zones" not in r.stdout
+
+
+def test_default_kinds_leave_out_zones_and_skip_missing_tools(ha, project):
+    data, url = ha
+    (project / ".ha-workbench.toml").write_text('timezone = "UTC"\n')
+    update(data, hide=["ha_list_files", "ha_read_file", "ha_config_list_dashboard_resources"], energy={})
+    r = wb(project, url, "mirror.py")
+    assert r.returncode == 0, r.stderr
+    assert "no dashboard resource tool, resources is not mirrored" in r.stdout
+    assert "file tools are disabled, yaml is not mirrored" in r.stdout
+    ha_dir = project / "ha"
+    assert (ha_dir / "automations" / "porch_light.yaml").exists()
+    assert not (ha_dir / "zones").exists()
+    assert not (ha_dir / "energy").exists()  # energy dashboard never set up: no file
+    assert (ha_dir / "_meta.md").exists()
+
+
+def test_changes_names_single_file_kinds():
+    sys.path.insert(0, str(SCRIPTS))
+    import changes
+    assert changes.object_name("energy/prefs.yaml") == "energy preferences"
+    assert changes.object_name("resources/resources.yaml") == "dashboard resources"
+    assert changes.object_name("zones/zones.yaml") == "zones"
+    assert changes.object_name("yaml/configuration.yaml") == "yaml/configuration.yaml"
 
 
 def test_check_reports_drift_without_writing(ha, project):

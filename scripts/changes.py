@@ -20,6 +20,9 @@ import wbconfig  # noqa: E402
 
 STATUS = {"A": "new", "M": "changed", "D": "removed", "R": "renamed", "?": "new"}
 SINGULAR = {"automations": "automation", "scripts": "script", "scenes": "scene"}
+# Kinds mirrored as a single file: kind -> (file stem, name in the summary)
+OBJECTS = {"energy": ("prefs", "energy preferences"), "resources": ("resources", "dashboard resources"),
+           "zones": ("zones", "zones")}
 MAX_COMMITS = 50
 
 
@@ -40,6 +43,8 @@ def object_name(rel: str) -> str | None:
         return f"dashboard {stem}"
     if kind == "helpers":
         return f"helpers {stem}"
+    if kind in OBJECTS and stem == OBJECTS[kind][0]:
+        return OBJECTS[kind][1]
     return rel
 
 

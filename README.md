@@ -199,7 +199,7 @@ my-home/
 ├── backlog.md              open tasks
 ├── docs/gotchas/           quirks of your instance, written down when found
 ├── inventory/              entities.tsv, devices, areas, integrations, helpers   (generated)
-└── ha/                     automations, scripts, scenes, dashboards, helpers, yaml (generated)
+└── ha/                     automations, scripts, scenes, dashboards, helpers, energy, resources, yaml (generated)
 ```
 
 Keep this repository **private**: it describes your home.

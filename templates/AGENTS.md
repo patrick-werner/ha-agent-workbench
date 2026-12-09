@@ -6,7 +6,7 @@ Home Assistant is the source of truth; nothing here is ever written to HA direct
 | Path | Content | Maintained by |
 |---|---|---|
 | `inventory/` | entities (`entities.tsv`), devices, areas, integrations, helpers | `ha-wb inventory`, generated |
-| `ha/` | automations, scripts, scenes, dashboards, helpers, YAML files | `ha-wb mirror`, generated |
+| `ha/` | automations, scripts, scenes, dashboards, helpers, energy preferences, dashboard resources, YAML files | `ha-wb mirror`, generated |
 | `changelog.md` | every change made to HA, with the reason | `ha-wb note log` |
 | `backlog.md` | open tasks | `ha-wb note todo/done` |
 | `docs/gotchas/` | quirks of this instance | by hand, right when found |

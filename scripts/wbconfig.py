@@ -29,7 +29,8 @@ class Config:
     done_retention_days: int = 7
     done_marker: str = "done"
     no_area_name: str = "_no_area"
-    mirror_kinds: list[str] = field(default_factory=lambda: ["automations", "scripts", "scenes", "dashboards", "helpers", "yaml"])
+    mirror_kinds: list[str] = field(default_factory=lambda: ["automations", "scripts", "scenes", "dashboards", "helpers",
+                                                             "energy", "resources", "yaml"])
     extra_dashboards: list[str] = field(default_factory=lambda: ["default"])
     yaml_dirs: list[str] = field(default_factory=lambda: ["packages/", "custom_templates/", "themes/", "dashboards/", "blueprints/"])
     yaml_skip_prefixes: list[str] = field(default_factory=lambda: [

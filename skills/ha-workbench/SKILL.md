@@ -17,7 +17,8 @@ If something does not work (no connection, missing tools, hooks silent), run `ha
 
 1. Entity ids: `grep -i <term> inventory/entities.tsv` (columns: entity_id, name, domain, area_id,
    platform, device, unique_id, flags, device_class). Not `ha_search`.
-2. Existing automations, scripts, helpers, dashboards: read `ha/`, not `ha_config_get_*`.
+2. Existing automations, scripts, helpers, dashboards, energy preferences, dashboard resources: read `ha/`, not
+   `ha_config_get_*`, `ha_manage_energy_prefs` or `ha_config_list_dashboard_resources`.
 3. Where an entity is used: `grep -rn <entity_id> ha/`.
 4. Known quirks: `grep -rn -i <term> docs/gotchas/` and the project's AGENTS.md or CLAUDE.md.
 5. Something missing from the inventory: run `ha-wb inventory` instead of searching for it.
