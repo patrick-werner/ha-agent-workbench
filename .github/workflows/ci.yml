@@ -13,10 +13,11 @@ jobs:
         os: [ubuntu-latest, macos-latest]
         python: ["3.11", "3.12", "3.13"]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - name: Tests
-        run: uv run --with pytest --with pyyaml --python ${{ matrix.python }} pytest -q tests
+        run: uv run --with pytest --with pyyaml --python ${{ matrix.python }} pytest -v -o faulthandler_timeout=60 tests
       - name: Byte-compile scripts
         run: uv run --with pyyaml --with playwright --python ${{ matrix.python }} python -m py_compile scripts/*.py tools/*.py
