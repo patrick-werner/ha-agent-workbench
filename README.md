@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/demo.gif" alt="Example session with demo data: at session start the agent learns which automation was edited in the HA UI; ha-wb changes lists the week's changes with their reasons; ha-wb why shows that the blinds closed again because the sun protection automation fired; ha-wb who shows two automations setting the same blinds; ha-wb stats compares two solar strings at noon in one table; ha-wb restore shows the diff to undo yesterday's change; removing entities asks first and names the last backup" width="900"><br>
+  <img src="assets/demo.gif" alt="Example session with demo data: the user asks in plain words and the agent answers with ha-wb. At session start a hook reports an automation edited in the HA UI. Asked what changed this week, it runs ha-wb changes; asked why the blinds closed again at 14:07, ha-wb why names the sun protection automation; ha-wb who shows two automations setting the same blinds; ha-wb stats compares two solar strings at noon in one table; asked to undo yesterday's change, ha-wb restore shows the diff; asked to remove two old sensors, the guard asks first and names the last backup" width="900"><br>
   <sub>Real output of the plugin's commands and hooks against a demo home (<a href="tools/demo/make_demo.py">tools/demo</a>).</sub>
 </p>
 

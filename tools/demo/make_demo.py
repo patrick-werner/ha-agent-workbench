@@ -149,7 +149,8 @@ class Demo:
 
 
 def transcript(d: Demo) -> list[dict]:
-    """Build the history, then run the commands of the story. Returns scenes: caption, command, output."""
+    """Build the history, then run the commands of the story. Returns scenes: the user's question (or an
+    event), the agent's command or call, its output or the hook's answer."""
     (d.home / ".ha-workbench.toml").write_text(
         'mirror_kinds = ["automations", "scripts", "scenes", "dashboards", "helpers"]\n')
     d.sh("git", "init", "-q")
@@ -169,26 +170,27 @@ def transcript(d: Demo) -> list[dict]:
 
     scenes = []
     s = d.hook("session", hook_event_name="SessionStart", source="startup")
-    scenes.append({"caption": "Session start: edits made in the HA UI since the last pull",
+    scenes.append({"event": "new session: the hook tells the agent what was edited in the HA UI",
                    "hook": ("SessionStart", "note", s["additionalContext"])})
-    scenes.append({"caption": "What changed this week, and why",
+    scenes.append({"ask": "What changed in Home Assistant this week, and why?",
                    "cmd": "ha-wb changes --since 10d", "out": d.wb("changes", "--since", "10d")})
-    scenes.append({"caption": "Troubleshooting: why did the blinds close again at 14:07?",
+    scenes.append({"ask": "Why did the living room blinds close again at 14:07?",
                    "cmd": "ha-wb why cover.living_room --start 2d", "out": d.wb("why", "cover.living_room", "--start", "2d")})
-    scenes.append({"caption": "Who else touches the blinds (from the mirror, no API call)",
+    scenes.append({"ask": "Does anything else move those blinds?",
                    "cmd": "ha-wb who cover.living_room", "out": d.wb("who", "cover.living_room")})
-    scenes.append({"caption": "Compare both solar strings around noon",
+    scenes.append({"ask": "Compare the two solar strings around noon for the last days.",
                    "cmd": "ha-wb stats sensor.solar_east_power sensor.solar_west_power --period hour --start 3d --hours 10-13",
                    "out": d.wb("stats", "sensor.solar_east_power", "sensor.solar_west_power", "--period", "hour",
                                "--start", "3d", "--hours", "10-13")})
     out = d.wb("restore", "automation.sun_protection")
     head, _, config = out.partition("\nconfig:\n")
-    scenes.append({"caption": "Undo yesterday's change",
+    scenes.append({"ask": "Yesterday's change to the sun protection was a mistake. Undo it.",
                    "cmd": "ha-wb restore automation.sun_protection",
                    "out": head + "\nconfig:\n" + (config[:110] + " …" if len(config) > 110 else config)})
     h = d.hook("pre", tool_name="mcp__home-assistant__ha_remove_entity",
                tool_input={"entity_id": ["sensor.old_power_1", "sensor.old_power_2"]})
-    scenes.append({"caption": "Seatbelts for what is hard to undo",
+    scenes.append({"ask": "Remove the two old power sensors.",
+                   "call": "ha_remove_entity(entity_id=[\"sensor.old_power_1\", \"sensor.old_power_2\"])",
                    "hook": ("PreToolUse ha_remove_entity", "ask", h["permissionDecisionReason"])})
     return scenes
 
@@ -197,20 +199,24 @@ def transcript(d: Demo) -> list[dict]:
 
 CSS = """
 body { margin: 0; background: transparent; }
-.win { width: %(w)spx; background: #1f2227; border-radius: 14px; overflow: hidden;
-       font: %(fs)spx/1.45 'SF Mono', Menlo, Consolas, monospace; color: #d7dae0; box-shadow: 0 8px 30px #0003; }
+.win { width: %(w)spx; background: #1f2227; border-radius: %(r)spx; overflow: hidden;
+       font: %(fs)spx/1.45 'SF Mono', Menlo, Consolas, monospace; color: #d7dae0; }
 .bar { background: #2c3038; padding: 12px 18px; color: #9aa3b2; display: flex; gap: 8px; align-items: center; }
 .dot { width: 13px; height: 13px; border-radius: 50%%; display: inline-block; }
 .body { padding: 18px 22px 22px; min-height: %(h)spx; }
-.cap { color: #7fb3ff; font: 600 15px -apple-system, 'Segoe UI', sans-serif; margin: 14px 0 6px; }
-.cap:first-child { margin-top: 0; }
+.ask { background: #2c3240; border-radius: 6px; padding: 7px 12px; margin: 16px 0 8px; color: #fff;
+       font: 500 16px/1.4 -apple-system, 'Segoe UI', sans-serif; }
+.ask:first-child, .event:first-child { margin-top: 0; }
+.ask .you { color: #e5b55a; font-weight: 600; margin-right: 8px; }
+.event { color: #8b93a1; font: italic 14px -apple-system, 'Segoe UI', sans-serif; margin: 16px 0 6px; }
+.call { color: #9aa3b2; white-space: pre-wrap; }
 .cmd { color: #e6e6e6; white-space: pre-wrap; } .cmd b { color: #6fd3a8; font-weight: normal; }
 .out { white-space: pre-wrap; color: #c3c8d1; margin: 2px 0 8px; }
 .out .add { color: #8fd18f; } .out .del { color: #f08c8c; }
 .hook { border-left: 4px solid #e5b55a; background: #33302a; padding: 8px 12px; margin: 4px 0 8px;
         white-space: pre-wrap; border-radius: 4px; }
-.hook.note { border-color: #7fb3ff; background: #262d38; }
-.hook .t { color: #e5b55a; font-weight: bold; } .hook.note .t { color: #7fb3ff; }
+.hook.h-note { border-color: #7fb3ff; background: #262d38; }
+.hook .t { color: #e5b55a; font-weight: bold; } .hook.h-note .t { color: #7fb3ff; }
 .cursor { background: #d7dae0; color: #1f2227; }
 """
 
@@ -227,25 +233,33 @@ def esc_out(text: str) -> str:
     return "\n".join(lines)
 
 
-def scene_html(sc: dict, typed: int | None = None, show_out: bool = True) -> str:
-    parts = [f'<div class="cap">{html.escape(sc["caption"])}</div>']
+def scene_html(sc: dict, typed: int | None = None, show_cmd: bool = True, show_out: bool = True) -> str:
+    """The user's question (typed up to `typed` characters), the agent's call, its output or the hook's answer."""
+    if "ask" in sc:
+        q = sc["ask"] if typed is None else sc["ask"][:typed]
+        cur = '<span class="cursor"> </span>' if typed is not None else ""
+        parts = [f'<div class="ask"><span class="you">you ›</span>{html.escape(q)}{cur}</div>']
+    else:
+        parts = [f'<div class="event">{html.escape(sc["event"])}</div>']
+    if not show_cmd:
+        return "".join(parts)
     if "cmd" in sc:
-        cmd = sc["cmd"] if typed is None else sc["cmd"][:typed]
-        cur = '<span class="cursor"> </span>' if typed is not None or not show_out else ""
-        parts.append(f'<div class="cmd"><b>$</b> {html.escape(cmd)}{cur}</div>')
+        parts.append(f'<div class="cmd"><b>$</b> {html.escape(sc["cmd"])}</div>')
         if show_out:
             parts.append(f'<div class="out">{esc_out(sc["out"])}</div>')
-    elif show_out:
+    elif "call" in sc:
+        parts.append(f'<div class="call">→ {html.escape(sc["call"])}</div>')
+    if "hook" in sc and show_out:
         name, kind, text = sc["hook"]
         label = "ASK" if kind == "ask" else "context for the agent"
-        parts.append(f'<div class="hook {kind}"><span class="t">hook · {html.escape(name)} → {label}</span>\n'
+        parts.append(f'<div class="hook h-{kind}"><span class="t">hook · {html.escape(name)} → {label}</span>\n'
                      f'{html.escape(text)}</div>')
     return "".join(parts)
 
 
-def page(body: str, width: int, min_h: int) -> str:
+def page(body: str, width: int, min_h: int, radius: int = 14) -> str:
     dots = "".join(f'<span class="dot" style="background:{c}"></span>' for c in ("#ee6a5f", "#f5be4f", "#62c554"))
-    return (f"<html><head><style>{CSS % {'w': width, 'h': min_h, 'fs': 15.5 if width > 1000 else 16}}</style></head><body><div class='win'>"
+    return (f"<html><head><style>{CSS % {'w': width, 'h': min_h, 'fs': 15.5 if width > 1000 else 16, 'r': radius}}</style></head><body><div class='win'>"
             f"<div class='bar'>{dots}<span style='margin-left:10px'>ha-agent-workbench · example session "
             f"(demo data)</span></div><div class='body'>{body}</div></div></body></html>")
 
@@ -268,29 +282,30 @@ def render(scenes: list[dict], out_png: Path, out_gif: Path) -> None:
         pg.set_content(page("".join(scene_html(s) for s in still), WIDTH, 0))
         pg.locator(".win").screenshot(path=str(out_png), omit_background=True)
 
-        # GIF: one scene per screen, the command typed, then its output.
-        pg = browser.new_page(viewport={"width": GIF_WIDTH, "height": 600}, device_scale_factor=1)
+        # GIF: one scene per screen: the question typed, the agent's call, then its output. Square corners and
+        # no shadow (GIF has no soft transparency), rendered at 2x for sharp text.
+        pg = browser.new_page(viewport={"width": GIF_WIDTH, "height": 600}, device_scale_factor=2)
         frames: list[tuple[bytes, int]] = []
 
         def shot(body: str, ms: int) -> None:
-            pg.set_content(page(body, GIF_WIDTH, 560))
+            pg.set_content(page(body, GIF_WIDTH, 560, radius=0))
             frames.append((pg.locator(".win").screenshot(), ms))
 
         for sc in scenes:
-            if "cmd" in sc:
-                n = len(sc["cmd"])
-                for k in (n // 3, 2 * n // 3):
-                    shot(scene_html(sc, typed=k, show_out=False), 120)
-                shot(scene_html(sc, show_out=False), 500)
-            shot(scene_html(sc), 4200 if len(sc.get("out", "")) > 300 or "hook" in sc else 3200)
+            if "ask" in sc:
+                n = len(sc["ask"])
+                for k in (n // 3, 2 * n // 3, n):
+                    shot(scene_html(sc, typed=k, show_cmd=False), 150 if k < n else 700)
+                shot(scene_html(sc, show_out=False), 700)
+            shot(scene_html(sc), 4500 if len(sc.get("out", "")) > 300 or "hook" in sc else 3500)
         browser.close()
     imgs = [Image.open(io.BytesIO(b)).convert("RGB") for b, _ in frames]
     w, h = max(i.width for i in imgs), max(i.height for i in imgs)
     canvas = []
     for i in imgs:
-        c = Image.new("RGB", (w, h), (255, 255, 255))
+        c = Image.new("RGB", (w, h), (31, 34, 39))
         c.paste(i, (0, 0))
-        canvas.append(c.quantize(colors=64, method=Image.Quantize.MEDIANCUT))
+        canvas.append(c.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE))
     canvas[0].save(out_gif, save_all=True, append_images=canvas[1:], duration=[ms for _, ms in frames],
                    loop=0, optimize=True, disposal=1)
 
@@ -307,7 +322,7 @@ def main() -> None:
             d.close()
     if a.text:
         for sc in scenes:
-            print(f"### {sc['caption']}")
+            print(f"### {sc.get('ask') or sc['event']}")
             print(f"$ {sc['cmd']}\n{sc['out']}\n" if "cmd" in sc else f"[hook {sc['hook'][0]}] {sc['hook'][2]}\n")
         return
     render(scenes, ROOT / "assets" / "session.png", ROOT / "assets" / "demo.gif")
