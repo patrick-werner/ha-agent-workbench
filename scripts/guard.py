@@ -46,7 +46,7 @@ NO_FOLLOW_UP = re.compile(r"ha_(manage_backup|manage_radio|set_todo_item|remove_
 READ_ACTIONS = {"get", "list", "view", "diff", "export", "search", "info", "status", "check", "validate",
                 "get_engine_theme", "list_themes", "get_logs", "read", "show", "preview"}
 # Parameters that make a set_script / set_automation call run actions right away.
-RUN_KEYS = ("run", "run_sequence", "run_actions", "execute", "trigger")
+RUN_KEYS = ("run", "run_sequence", "run_actions", "execute", "trigger", "activate")
 MIRROR_META = "_meta.md"
 
 
@@ -407,34 +407,63 @@ def guarded(ctx: Ctx, inp: dict) -> list[str]:
 
 
 RUNS_SCRIPT = {"turn_on", "toggle"}
-RUNS_AUTOMATION = {"trigger"}
+# Triggering runs an automation now; turning it on lets HA run it later on its own.
+RUNS_AUTOMATION = {"trigger", "turn_on", "toggle"}
+RUNS_SCENE = {"turn_on"}
+CALLED = ("script.", "scene.")  # objects an automation or script can start, followed through the mirror
+SET_TOOL = re.compile(r"ha_config_set_(script|automation|scene)")
 MAX_DEPTH = 5
 
 
+def set_target(tool: str, inp: dict) -> str | None:
+    """automation.x / script.x / scene.x a ha_config_set_* call is about."""
+    kind = SET_TOOL.fullmatch(tool).group(1)
+    ident = text(inp.get("entity_id")) or text(inp.get("identifier")) or text(inp.get(f"{kind}_id"))
+    return (ident if ident.startswith(kind + ".") else f"{kind}.{ident}").lower() if ident else None
+
+
 def started_objects(inp: dict, tool: str) -> set[str]:
-    """Scripts and automations this call runs: script.x / automation.x targets, `script.<name>` as a
-    service, or run parameters of ha_config_set_script / ha_config_set_automation."""
+    """Scripts, automations and scenes this call runs or switches on: script.x / automation.x / scene.x
+    targets, `script.<name>` as a service, or run parameters of the ha_config_set_* tools."""
     refs = set()
     domain, service = text(inp.get("domain")).lower(), text(inp.get("service")).lower()
     ids = {e for e in entity_ids({k: v for k, v in inp.items() if k not in ("domain", "service")})
-           if e.startswith(("script.", "automation."))}
+           if e.startswith(("script.", "automation.", "scene."))}
     if tool in ("ha_call_service", "ha_bulk_control"):
         if domain == "script" and service and service not in RUNS_SCRIPT | {"turn_off", "reload"}:
             refs.add(f"script.{service}")
-        elif domain == "script" and service in RUNS_SCRIPT or domain == "automation" and service in RUNS_AUTOMATION:
-            refs |= ids
+        elif (domain == "script" and service in RUNS_SCRIPT or domain == "automation" and service in RUNS_AUTOMATION
+              or domain == "scene" and service in RUNS_SCENE):
+            refs |= {e for e in ids if e.startswith(domain + ".")}
         elif tool == "ha_bulk_control":
-            refs |= {e for e in ids if e.startswith("script.")}
-    else:  # set_script / set_automation with a run parameter
-        kind = "script" if tool.endswith("script") else "automation"
-        ident = text(inp.get("entity_id")) or text(inp.get("identifier")) or text(inp.get(f"{kind}_id"))
-        if ident:
-            refs.add(ident if ident.startswith(kind + ".") else f"{kind}.{ident}")
+            refs |= {e for e in ids if e.startswith(CALLED)}
+    else:  # ha_config_set_* with a run parameter
+        target = set_target(tool, inp)
+        if target:
+            refs.add(target)
     return refs
 
 
+def saved_automation_keys(ctx: Ctx, inp: dict) -> tuple[list[str], list[str], set[str]]:
+    """Guarded keys of an automation being saved or switched on: HA runs it later on its own, without asking.
+
+    A full config is checked as given; a transform, take-control or enable also checks the stored version in
+    the mirror. Scripts and scenes it calls are followed through the mirror. Disabling alone needs nothing.
+    """
+    content = {k: inp[k] for k in ("config", "python_transform") if inp.get(k)}
+    if not content and not inp.get("take_control_of_blueprint") and inp.get("enabled") is not True:
+        return [], [], set()
+    keys = guarded(ctx, content)
+    refs = {e for e in entity_ids(content) if e.startswith(CALLED)}
+    target = set_target("ha_config_set_automation", inp)
+    if not inp.get("config") and target:
+        refs.add(target)
+    return keys, [k for k in guarded_via_mirror(ctx, refs) if k not in keys], refs
+
+
 def guarded_via_mirror(ctx: Ctx, refs: set[str]) -> list[str]:
-    """Guarded keys inside the mirrored scripts and automations a call starts, following script calls."""
+    """Guarded keys inside the mirrored scripts, automations and scenes a call starts, following the scripts
+    and scenes they call."""
     hits: set[str] = set()
     seen: set[str] = set()
     todo = [(r, 0) for r in refs]
@@ -450,7 +479,7 @@ def guarded_via_mirror(ctx: Ctx, refs: set[str]) -> list[str]:
         except OSError:
             continue
         hits |= set(guarded(ctx, {"mirror": body}))
-        todo += [(e, depth + 1) for e in entity_ids(body) if e.startswith("script.") and e != ref]
+        todo += [(e, depth + 1) for e in entity_ids(body) if e.startswith(CALLED) and e != ref]
     return sorted(hits)
 
 
@@ -479,15 +508,23 @@ def pre(ctx: Ctx) -> None:
     tool = mcp_tool(name)
     if tool:
         tool, inp = unwrap(tool, inp)
-        if tool in ("ha_call_service", "ha_bulk_control") or (
-                re.fullmatch(r"ha_config_set_(script|automation)", tool) and any(inp.get(k) for k in RUN_KEYS)):
+        runs = SET_TOOL.fullmatch(tool) and any(inp.get(k) for k in RUN_KEYS) and inp.get("run") != "stop"
+        why = "Locks, alarms, valves, sirens, garage doors and gates only on explicit request"
+        if tool in ("ha_call_service", "ha_bulk_control") or runs:
             keys = guarded(ctx, inp)
             refs = started_objects(inp, tool)
             indirect = [k for k in guarded_via_mirror(ctx, refs) if k not in keys]
-            why = "Locks, alarms, valves, sirens, garage doors and gates only on explicit request"
             if indirect:
                 why += f" (reached through {', '.join(sorted(refs))})"
             if keys or indirect:
+                needs_approval(ctx, sorted(set(keys) | set(indirect)), why)
+        elif tool == "ha_config_set_automation":
+            keys, indirect, refs = saved_automation_keys(ctx, inp)
+            if keys or indirect:
+                why += ("; HA will run this automation later on its own (triggers, schedules), so save or "
+                        "enable it only when the user asked for exactly this")
+                if indirect:
+                    why += f" (reached through {', '.join(sorted(refs))})"
                 needs_approval(ctx, sorted(set(keys) | set(indirect)), why)
         elif tool == "ha_manage_backup":
             action = text(inp.get("action"))

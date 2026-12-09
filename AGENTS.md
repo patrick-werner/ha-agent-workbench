@@ -9,7 +9,7 @@ A plugin for Claude Code and Codex: skills, guard hooks and a CLI for running Ho
 | `skills/` | Agent Skills (SKILL.md), shared by both tools |
 | `hooks/hooks.json` | hook wiring, shared; all logic in `scripts/guard.py` |
 | `bin/ha-wb` | CLI entry point, dispatches to `scripts/` |
-| `scripts/` | Python, standard library only except `mirror.py` (PyYAML) and `screenshot.py` (Playwright), run via uv |
+| `scripts/` | Python, standard library only except `mirror.py` and `restore.py` (PyYAML) and `screenshot.py` (Playwright), run via uv |
 | `templates/` | files `ha-wb init` copies into a user's project, config and permission snippets |
 | `tests/` | pytest: `test_guard.py` hooks end to end, `test_tools.py` mirror/inventory/notes/doctor against `fake_mcp.py` |
 | `tools/privacy_check.py` | blocks secrets and personal data, pre-commit and CI |

@@ -322,7 +322,8 @@ def matches(event: str, tool: str) -> bool:
 @pytest.mark.parametrize("tool", [
     "mcp__home-assistant__ha_call_service", "mcp__home-assistant__ha_bulk_control",
     "mcp__home-assistant__ha_manage_backup", "mcp__home-assistant__ha_config_set_script",
-    "mcp__home-assistant__ha_config_set_automation", "mcp__home-assistant__ha_call_write_tool",
+    "mcp__home-assistant__ha_config_set_automation", "mcp__home-assistant__ha_config_set_scene",
+    "mcp__home-assistant__ha_call_write_tool",
     "mcp__home-assistant__ha_manage_custom_tool", "mcp__plugin_x_home-assistant__ha_call_service",
     "Edit", "Write", "apply_patch", "Bash",
 ])
@@ -358,12 +359,87 @@ def test_scripts_and_automations_that_switch_guarded_entities_ask(project, inp):
     assert "reached through" in out["hookSpecificOutput"]["permissionDecisionReason"]
 
 
-def test_harmless_script_and_automation_enable_pass(project):
+def test_harmless_script_and_automation_pass(project):
     mirror_file(project, "scripts/lights.yaml", "sequence:\n- action: light.turn_on\n  target:\n    entity_id: light.hall\n")
-    mirror_file(project, "automations/morning.yaml", "actions:\n- action: lock.unlock\n")
+    mirror_file(project, "automations/evening.yaml", "actions:\n- action: script.lights\n")
     for inp in ({"domain": "script", "service": "turn_on", "entity_id": "script.lights"},
-                {"domain": "automation", "service": "turn_on", "entity_id": "automation.morning"}):
+                {"domain": "automation", "service": "turn_on", "entity_id": "automation.evening"},
+                {"domain": "automation", "service": "turn_off", "entity_id": "automation.evening"}):
         assert run("pre", project, tool_name="mcp__home-assistant__ha_call_service", tool_input=inp) is None
+
+
+def test_enabling_an_automation_that_unlocks_asks(project):
+    """Turned on, HA runs it later on its own: the same as saving it."""
+    mirror_file(project, "automations/morning.yaml", "actions:\n- action: lock.unlock\n")
+    out = run("pre", project, tool_name="mcp__home-assistant__ha_call_service",
+              tool_input={"domain": "automation", "service": "turn_on", "entity_id": "automation.morning"})
+    assert decision(out) == "ask"
+    out = run("pre", project, tool_name="mcp__home-assistant__ha_config_set_automation",
+              tool_input={"entity_id": "automation.morning", "enabled": True})
+    assert decision(out) == "ask" and "later on its own" in out["hookSpecificOutput"]["permissionDecisionReason"]
+    assert run("pre", project, tool_name="mcp__home-assistant__ha_config_set_automation",
+               tool_input={"entity_id": "automation.morning", "enabled": False}) is None
+
+
+# ---------- saving automations, activating scenes ----------
+
+SET_AUTOMATION = "mcp__home-assistant__ha_config_set_automation"
+
+
+@pytest.mark.parametrize("inp", [
+    {"config": {"alias": "Unlock at 3", "triggers": [{"trigger": "time", "at": "03:00"}],
+                "actions": [{"action": "lock.unlock", "target": {"entity_id": "lock.front_door"}}]}},
+    {"config": {"triggers": [], "actions": [{"action": "cover.open_cover", "target": {"entity_id": "cover.garage"}}]}},
+    {"config": {"triggers": [], "actions": [{"action": "script.open_garage"}]}},
+    {"config": {"triggers": [], "actions": [{"action": "scene.turn_on", "target": {"entity_id": "scene.away"}}]}},
+    {"entity_id": "automation.morning", "config_hash": "h",
+     "python_transform": "config['triggers'][0]['at'] = '03:00'"},
+    {"entity_id": "automation.morning", "take_control_of_blueprint": True},
+])
+def test_saving_an_automation_that_switches_guarded_entities_asks(project, inp):
+    mirror_file(project, "scripts/open_garage.yaml", "sequence:\n- action: cover.open_cover\n  target:\n    entity_id: cover.garage\n")
+    mirror_file(project, "scenes/away.yaml", "entities:\n  lock.front_door:\n    state: locked\n")
+    mirror_file(project, "automations/morning.yaml", "triggers:\n- trigger: time\n  at: '07:00'\nactions:\n- action: lock.unlock\n")
+    out = run("pre", project, tool_name=SET_AUTOMATION, tool_input=inp)
+    assert decision(out) == "ask"
+    assert "later on its own" in out["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_saving_a_harmless_automation_passes(project):
+    mirror_file(project, "automations/evening.yaml", "actions:\n- action: light.turn_on\n")
+    for inp in ({"config": {"triggers": [], "actions": [{"action": "light.turn_on", "target": {"entity_id": "light.hall"}}]}},
+                {"entity_id": "automation.evening", "config_hash": "h", "python_transform": "config['alias'] = 'Evening'"}):
+        assert run("pre", project, tool_name=SET_AUTOMATION, tool_input=inp) is None
+
+
+def test_saving_an_automation_in_codex_needs_approval(project):
+    inp = {"config": {"triggers": [], "actions": [{"action": "lock.unlock", "target": {"entity_id": "lock.front_door"}}]}}
+    assert decision(run("pre", project, codex=True, tool_name=SET_AUTOMATION, tool_input=inp)) == "deny"
+    approve(project, "lock.front_door", "lock.unlock")
+    assert run("pre", project, codex=True, tool_name=SET_AUTOMATION, tool_input=inp) is None
+
+
+def test_activating_a_scene_with_a_lock_asks(project):
+    mirror_file(project, "scenes/away.yaml", "entities:\n  lock.front_door:\n    state: unlocked\n")
+    out = run("pre", project, tool_name="mcp__home-assistant__ha_call_service",
+              tool_input={"domain": "scene", "service": "turn_on", "entity_id": "scene.away"})
+    assert decision(out) == "ask"
+    out = run("pre", project, tool_name="mcp__home-assistant__ha_config_set_scene",
+              tool_input={"scene_id": "away", "activate": True})
+    assert decision(out) == "ask"
+    out = run("pre", project, tool_name="mcp__home-assistant__ha_config_set_scene",
+              tool_input={"scene_id": "new", "config": {"entities": {"lock.back_door": {"state": "unlocked"}}},
+                          "activate": True})
+    assert decision(out) == "ask"
+    # Saving a scene or script runs nothing: starting it later is guarded.
+    assert run("pre", project, tool_name="mcp__home-assistant__ha_config_set_scene",
+               tool_input={"scene_id": "new", "config": {"entities": {"lock.back_door": {"state": "unlocked"}}}}) is None
+
+
+def test_stopping_a_script_passes(project):
+    mirror_file(project, "scripts/open_garage.yaml", "sequence:\n- action: cover.open_cover\n  target:\n    entity_id: cover.garage\n")
+    assert run("pre", project, tool_name="mcp__home-assistant__ha_config_set_script",
+               tool_input={"script_id": "open_garage", "run": "stop"}) is None
 
 
 def test_run_existing_automation_through_set_tool(project):

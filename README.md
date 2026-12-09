@@ -32,7 +32,8 @@ meanwhile. ha-agent-workbench turns a folder into the agent's workbench:
 | 🗂️ **Inventory** | Every entity, device, area and helper in plain files. The agent finds `light.kitchen_counter` with `grep`, not with a search call. |
 | 🪞 **Mirror** | Automations, scripts, scenes, dashboards, helpers and YAML files pulled into git, read-only. You see every change, including the ones made in the HA UI: each session starts with a note of what changed there since the last pull. |
 | 📓 **Change journal** | A changelog that says why each change was made, plus a backlog. |
-| 🛡️ **Guard hooks** | Locks, alarms, valves, sirens, garage doors, gates and backup restore/delete need your explicit OK. Generated files stay read-only. The agent is reminded to mirror and log before it finishes. |
+| ↩️ **Undo** | `ha-wb restore automation.x` finds the previous version (or the one from last Tuesday) in the mirror's git history and hands the agent the call that writes it back. Deleted automations, scripts and scenes too. |
+| 🛡️ **Guard hooks** | Locks, alarms, valves, sirens, garage doors, gates and backup restore/delete need your explicit OK, also when the agent saves an automation that would switch them later on its own. Generated files stay read-only. The agent is reminded to mirror and log before it finishes. |
 | ⚡ **Compact CLI** | `ha-wb` returns states, state changes and statistics as one line each (statistics of several entities as one table), and takes dashboard screenshots so the agent can check its own work. |
 
 Home Assistant stays the single source of truth: nothing in the folder is ever written back to HA.
@@ -121,6 +122,8 @@ Set `ha_url` in `.ha-workbench.toml` if Home Assistant is not at `http://homeass
 - *"What changed in Home Assistant since Friday?"* – `git log` and `git diff` of the mirror, including
   changes made in the UI.
 - *"Unlock the front door."* – Claude Code shows an approval prompt first; Codex stops and asks you.
+- *"The porch light change from yesterday was a mistake, undo it."* – finds the previous version in the
+  mirror's history, shows the diff, writes it back through ha-mcp and logs why.
 - *"Does the new energy dashboard look right on a phone?"* – takes a screenshot and looks at it.
 
 ## Fewer tokens
@@ -156,7 +159,7 @@ Keep this repository **private**: it describes your home.
 
 | ha-agent-workbench never… | ha-agent-workbench enforces… |
 |---|---|
-| writes to Home Assistant itself (only the agent does, through ha-mcp) | approval before locks, alarm panels, valves, sirens, garage doors and gates are switched |
+| writes to Home Assistant itself (only the agent does, through ha-mcp) | approval before locks, alarm panels, valves, sirens, garage doors and gates are switched, now or later by a saved automation |
 | stores the MCP URL or any token in your folder | approval before a backup is restored or deleted |
 | sends data anywhere but your own ha-mcp server | read-only `inventory/` and `ha/` (Edit, Write, `apply_patch`, shell writes) |
 | breaks a tool call because of its own error | a reminder to mirror and log after changes |
@@ -167,16 +170,22 @@ Keep this repository **private**: it describes your home.
 
 Guarded are service calls in the domains `lock`, `alarm_control_panel`, `valve`, `siren`; covers with device
 class `garage`, `gate` or `door` (from the inventory), also when a cover call targets `all`, an area, device,
-floor or label; your own glob patterns; scripts and automations that are run right away (`run`,
-`run_sequence`, `run_actions`); calls through ha-mcp's tool-search proxy; ha-mcp custom tools (code mode).
+floor or label; your own glob patterns; scripts, automations and scenes that are run right away (`run`,
+`run_sequence`, `run_actions`, `activate`); calls through ha-mcp's tool-search proxy; ha-mcp custom tools
+(code mode).
 
-**Through the mirror:** when the agent starts a script or triggers an automation, the guard reads that
-object in the local mirror, follows the scripts it calls, and asks if any of them switches a guarded
-entity. No other tool can do this, because no other tool has the mirror.
+**Automations that act later:** saving an automation (full config, `python_transform`, taking control of a
+blueprint) or switching one on asks when it would switch a guarded entity, because HA then runs it on its own,
+at 3 a.m. if the trigger says so. Saving a script or scene does not ask: they only run when started, and
+starting them is guarded.
 
-Limits: a script or automation that HA runs later on its own (a trigger, a schedule) is not checked; the
-guard reads the mirror as it is, so pull it after changes (each session start reports when HA and the mirror differ); a script that only *checks* a lock's state still
-counts as touching the lock.
+**Through the mirror:** when the agent starts a script or scene, triggers or saves an automation, the guard
+reads the objects involved in the local mirror, follows the scripts and scenes they call, and asks if any of
+them switches a guarded entity. No other tool can do this, because no other tool has the mirror.
+
+Limits: automations that already exist keep running as they are; the guard reads the mirror as it is, so
+pull it after changes (each session start reports when HA and the mirror differ); a script that only
+*checks* a lock's state still counts as touching the lock.
 </details>
 
 ## Commands
@@ -188,6 +197,7 @@ counts as touching the lock.
 | `ha-wb history sensor.a [sensor.b …] [--start 24h] [--summary] [--max 200]` | state changes, one line each; `--summary`: changes and time per state |
 | `ha-wb mirror [--check] [kind \| automation.<id>]` | pull into the mirror, or report drift |
 | `ha-wb inventory` | regenerate the inventory |
+| `ha-wb restore automation.<id> [--list] [--at 2026-01-10 \| <commit>]` | earlier version from the mirror's git history, with diff and the call that writes it back; also `script.` and `scene.` |
 | `ha-wb note log "Text"` / `todo "Section" "Text"` / `done "Start"` | changelog and backlog |
 | `ha-wb screenshot <url_path> [--view v] [--mobile] [--dark] [--element sel]` | PNG of a dashboard |
 | `ha-wb approve <keys>` | allow one guarded call (Codex) |
@@ -203,7 +213,7 @@ Settings: [templates/ha-workbench.toml](templates/ha-workbench.toml). Recommende
 - [ha-mcp](https://github.com/homeassistant-ai/ha-mcp) connected **over HTTP** (`ha-wb` uses the same URL; a
   stdio setup such as `uvx ha-mcp` has none). The official HA MCP server is not supported.
 - Python 3.11+ as `python3` (macOS ships 3.9; with it the hooks switch themselves off).
-- [uv](https://docs.astral.sh/uv/) for `ha-wb mirror` and `ha-wb screenshot`; Google Chrome for screenshots.
+- [uv](https://docs.astral.sh/uv/) for `ha-wb mirror`, `ha-wb restore` and `ha-wb screenshot`; Google Chrome for screenshots.
 - macOS or Linux. The keychain lookup for the screenshot token is macOS only; elsewhere set `HA_TOKEN`.
 
 ## Codex notes
@@ -225,8 +235,8 @@ Settings: [templates/ha-workbench.toml](templates/ha-workbench.toml). Recommende
 | [thiagoholder/home-assistant-skills](https://github.com/thiagoholder/home-assistant-skills) | knowledge skills wired to ha-mcp | no local state |
 
 Choose ha-agent-workbench if you manage HA mostly through the UI and an agent and want history and guard rails.
-Choose a git-first setup if YAML files are your source of truth: the mirror here is read-only, so
-`git revert` does not undo a change in HA.
+Choose a git-first setup if YAML files are your source of truth: here HA stays the source, and an undo is a
+new change made through ha-mcp (`ha-wb restore`), guarded and logged like any other.
 
 ## FAQ
 

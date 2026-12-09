@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Undo through the mirror: `ha-wb restore automation.<id>` (also scripts and scenes) finds an earlier version
+  in the mirror's git history (`--list`, `--at <time|commit>`), shows the diff and prints the ha-mcp call that
+  writes it back, including deleted objects. The plugin still never writes to HA itself.
+- Guard: saving or enabling an automation that switches a guarded entity asks first, directly or through
+  scripts and scenes it calls (via the mirror), also for `python_transform` and taking control of a blueprint.
+  Activating a scene is guarded like starting a script; `ha_config_set_scene` is now covered. Stopping a
+  script no longer asks.
 - `ha-wb history`: state changes, one line each, for one or several entities; `--summary` gives the number
   of changes and the time per state. About 4 to 20 times fewer tokens than `ha_get_history`.
 - `ha-wb stats` takes several entities and prints one table, a column each; `--hours 10-14` keeps only those

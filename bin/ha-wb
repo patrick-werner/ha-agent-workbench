@@ -20,6 +20,7 @@ case "$cmd" in
   state|stats|history|tools) exec python3 "$scripts/haclient.py" "$cmd" "$@" ;;
   mirror)            need_uv mirror; exec uv run --quiet --script "$scripts/mirror.py" "$@" ;;
   inventory)         exec python3 "$scripts/inventory.py" "$@" ;;
+  restore)           need_uv restore; exec uv run --quiet --script "$scripts/restore.py" "$@" ;;
   note)              exec python3 "$scripts/notes.py" "$@" ;;
   screenshot)        need_uv screenshot; exec uv run --quiet --script "$scripts/screenshot.py" "$@" ;;
   approve)           exec python3 "$scripts/guard.py" approve "$@" ;;
@@ -40,6 +41,9 @@ ha-wb <command> [args]
   tools                                   tool names of the ha-mcp server
   mirror [--check] [KIND|automation.ID]   pull HA objects into the mirror folder
   inventory                               regenerate the inventory folder
+  restore OBJ [--list] [--at TIME|COMMIT] earlier version of an automation, script or
+                                          scene from the mirror's git history, and the
+                                          call that writes it back (undo)
   note log "Text" | todo "Section" "Text" | done "Start" ["Text"]
                                           changelog and backlog
   screenshot URL_PATH [--view V] [--mobile] [--dark] [--element SEL]

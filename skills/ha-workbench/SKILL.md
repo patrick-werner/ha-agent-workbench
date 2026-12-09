@@ -48,6 +48,12 @@ If something does not work (no connection, missing tools, hooks silent), run `ha
 5. New quirk learned: add it to `docs/gotchas/<topic>.md` right away.
 6. Dashboards: check visually with `ha-wb screenshot <url_path> [--view v] [--mobile] [--dark]` and look at the PNG.
 
+Undo: `ha-wb restore automation.<id>` (also `script.`, `scene.`) prints the previous version from the
+mirror's git history, the diff and the ha-mcp call that writes it back; `--list` shows the versions,
+`--at 2026-01-10` or `--at <commit>` picks one. Show the user the diff, write it back with the given call and
+config, then pull and log it like any change. Commit the mirror after pulls, or the history has nothing to
+restore.
+
 At session start a hook reports objects that differ between HA and the mirror (usually edits in the HA UI):
 mention them to the user and pull before relying on the mirror. The hooks remind you at the end of a turn if a
 mirror pull or the changelog entry is missing. If the
@@ -58,7 +64,8 @@ reminder is wrong (already done, or deliberately skipped), say so briefly and fi
 - Locks, alarm panels, valves, sirens, garage doors and gates: only on the user's explicit request, one
   action at a time, never batched or "just testing". The guard hook enforces this. In Codex it denies the
   call; ask the user, and only after a clear yes run `ha-wb approve <keys from the message>` in the project
-  folder and retry the same call.
+  folder and retry the same call. Saving or enabling an automation that switches such an entity counts
+  too: HA runs it later without asking anyone.
 - Before irreversible actions (deleting entities, devices, integrations; Core or OS updates) offer a
   backup with `ha_manage_backup` and wait for the user's answer.
 - Never edit `.storage/`. YAML only through `ha_config_set_yaml`; check its preview diff first.
