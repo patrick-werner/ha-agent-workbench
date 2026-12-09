@@ -36,7 +36,7 @@ PATTERNS = {
     "hex secret": re.compile(r"\b[0-9a-fA-F]{40,}\b"),
     "ha-mcp private URL": re.compile(r"/private_[A-Za-z0-9_-]{8,}"),
     # a reference made only of placeholders, like op://<vault>/<item>/<field>, is fine
-    "1Password reference": re.compile(r"op://(?!(?:<[^<>/\s]+>/?)+(?:[\s\"'`]|$))[^\s\"']+"),
+    "1Password reference": re.compile(r"op://(?!(?:<[^<>/\s]+>/?)+(?:[\s\"'`,.;:)]|$))[^\s\"']+"),
 }
 SKIP = {"tools/privacy_check.py"}
 

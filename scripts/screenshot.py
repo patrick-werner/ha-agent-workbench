@@ -69,10 +69,20 @@ def token(cfg: wbconfig.Config | None) -> str:
 
 
 SIZES = {"phone": 390, "tablet": 820, "desktop": 1400}
+SETUP = """token (long-lived access token: HA profile, tab Security), first found wins:
+  HA_TOKEN        the token itself, on any system
+  HA_TOKEN_FILE   a file with the line HA_TOKEN=...
+  macOS keychain  service name token_keychain_service (default ha-workbench-token):
+                  security add-generic-password -s ha-workbench-token -a "$USER" -w
+  HA_TOKEN_OP     a 1Password secret reference such as op://<vault>/<item>/<field>, read with `op read`
+browser: the installed Google Chrome; without it Playwright's Chromium, installed once with
+  uv run --with playwright playwright install chromium
+Home Assistant URL: HA_URL, ha_url in .ha-workbench.toml, else http://homeassistant.local:8123"""
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Screenshot of an HA dashboard")
+    ap = argparse.ArgumentParser(prog="ha-wb screenshot", description="Screenshot of an HA dashboard", epilog=SETUP,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("url_path", help="dashboard URL path, e.g. dashboard-garden")
     ap.add_argument("--view", default="", help="view path")
     ap.add_argument("--mobile", action="store_true", help="phone width 390 px, scale 2")
