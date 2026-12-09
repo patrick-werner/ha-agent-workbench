@@ -10,6 +10,7 @@ Library use:
 Command line, one line per result, much shorter than a chat tool call:
     python3 haclient.py state sensor.a sensor.b [--attrs x,y]
     python3 haclient.py stats sensor.a [sensor.b ...] [--type mean] [--start 7d] [--period day] [--hours 10-14]
+    python3 haclient.py stats sensor.a [sensor.b ...] --compare 2026-11-27 [--days 14] [--hours 10-14]
     python3 haclient.py history sensor.a [sensor.b ...] [--start 24h] [--end T] [--summary] [--max 200]
     python3 haclient.py why light.a [--start 24h] [--max 100]   changes with their cause (logbook)
     python3 haclient.py trace automation.a [--max 10] [--run ID]   last runs, one line each; one run in detail
@@ -389,6 +390,60 @@ class Client:
             return "\n".join(f"{t.strftime(fmt)}  {v[ids[0]]}" for t, v in sorted(table.items()) if ids[0] in v)
         rows = [f"{t.strftime(fmt)}  " + "  ".join(str(v.get(e, "-")) for e in ids) for t, v in sorted(table.items())]
         return "\n".join([f"time  {'  '.join(ids)}", *rows]) if rows else ""
+
+    def compare(self, ids: list[str], date: str, days: float | None = None, hours: set[int] | None = None) -> str:
+        """Long-term statistics before and after a date, side by side: mean, min and max of measurements, the sum of
+        changes for counters. Both periods are equally long: `days`, else the time since the date (at most 30 days)."""
+        now = dt.datetime.now(dt.timezone.utc)
+        cut = since(date, now)
+        if cut >= now - dt.timedelta(hours=1):
+            raise SystemExit("--compare: the date must lie at least an hour in the past.")
+        if not days:  # the time since the date, in whole days (whole hours under a day), at most 30 days
+            span = now - cut
+            days = min(span.days, 30) if span.days >= 1 else int(span.total_seconds() // 3600) / 24
+        start, end = cut - dt.timedelta(days=days), min(cut + dt.timedelta(days=days), now)
+        period = "hour" if days <= 3 else "day"
+        r = self.call("ha_get_history", source="statistics", entity_ids=list(ids), start_time=start.isoformat(),
+                      end_time=end.isoformat(), period=period, statistic_types=["mean", "min", "max", "change"],
+                      limit=1000, fields=["entities"])
+        r = r.get("data", r)
+        found = {e.get("entity_id"): e.get("statistics") or [] for e in r.get("entities", [])}
+        fmt = "%Y-%m-%d %H:%M" if days < 2 else "%Y-%m-%d"
+        local = lambda t: t.astimezone().strftime(fmt)  # noqa: E731
+        lines = [f"before {local(start)} .. {local(cut)}  |  after {local(cut)} .. {local(end)}  "
+                 f"({f'{days:.2f}'.rstrip('0').rstrip('.')} days each, {period} values" + (", only hours " + ",".join(map(str, sorted(hours))) if hours else "") + ")"]
+
+        def side(rows: list[dict], after: bool) -> dict[str, float]:
+            rows = [x for x in rows if (dt.datetime.fromtimestamp(x["start"] / 1000, dt.timezone.utc) >= cut) == after
+                    and start <= dt.datetime.fromtimestamp(x["start"] / 1000, dt.timezone.utc) < end
+                    and (not hours or dt.datetime.fromtimestamp(x["start"] / 1000).hour in hours)]
+            out: dict[str, float] = {"n": len(rows)}
+            if any(x.get("mean") is not None for x in rows):
+                vals = [x["mean"] for x in rows if x.get("mean") is not None]
+                out["mean"] = sum(vals) / len(vals)
+                out["min"] = min(x["min"] if x.get("min") is not None else x["mean"] for x in rows if x.get("mean") is not None)
+                out["max"] = max(x["max"] if x.get("max") is not None else x["mean"] for x in rows if x.get("mean") is not None)
+            elif any(x.get("change") is not None for x in rows):
+                out["change"] = sum(x["change"] or 0 for x in rows)
+            return out
+
+        width = max(len(e) for e in ids)
+        for e in ids:
+            rows = found.get(e, [])
+            b, a = side(rows, False), side(rows, True)
+            keys = [k for k in ("mean", "min", "max", "change") if k in b or k in a]
+            if not keys:
+                lines.append(f"{e:<{width}}  (no long-term statistics: only entities with a state_class have them)")
+                continue
+            for i, k in enumerate(keys):
+                bv, av = b.get(k), a.get(k)
+                diff = ""
+                if bv is not None and av is not None:
+                    diff = f"{av - bv:+.3g}" + (f" ({(av - bv) / abs(bv) * 100:+.0f} %)" if bv else "")
+                cell = lambda v: "-" if v is None else f"{v:.4g}"  # noqa: E731
+                lines.append(f"{e if i == 0 else '':<{width}}  {k:<6} {cell(bv):>10} {cell(av):>10}  {diff}")
+            lines.append(f"{'':<{width}}  {'values':<6} {b['n']:>10} {a['n']:>10}")
+        return "\n".join(lines)
 
     def stats_table(self, ids: list[str], kind: str = "mean", start: str = "7d", period: str = "day",
                     hours: set[int] | None = None) -> dict[dt.datetime, dict[str, float]]:
@@ -1005,6 +1060,8 @@ def main() -> None:
     st.add_argument("--start", default="7d")
     st.add_argument("--period", default="day", choices=["5minute", "hour", "day", "week", "month", "year"])
     st.add_argument("--hours", help="only these hours of the day, e.g. 10-14 or 6-9,17-20 (hour and 5minute periods)")
+    st.add_argument("--compare", metavar="DATE", help="before and after this date: mean, min, max (counters: change)")
+    st.add_argument("--days", type=float, help="with --compare: length of each side (default: time since the date, max 30)")
     h = sub.add_parser("history", help="state changes, one line each")
     h.add_argument("entity", nargs="+")
     h.add_argument("--start", default="24h", help="ISO time or relative: 30m, 6h, 2d (history keeps ~10 days)")
@@ -1036,6 +1093,8 @@ def main() -> None:
     c = Client()
     if a.cmd == "state":
         print(c.state(*a.entity, attrs=a.attrs.split(",") if a.attrs else None))
+    elif a.cmd == "stats" and a.compare:
+        print(c.compare(a.entity, a.compare, a.days, hours))
     elif a.cmd == "stats" and a.csv:
         table = c.stats_table(a.entity, a.type, a.start, a.period, hours)
         print(write_csv(a.csv, ["time", *a.entity],

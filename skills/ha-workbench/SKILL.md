@@ -31,6 +31,7 @@ If something does not work (no connection, missing tools, hooks silent), run `ha
   As a chat tool call: `ha_get_state` with a list and `fields=["state"]`.
 - Statistics: `ha-wb stats <entity>... [--type mean|min|max|change] [--start 7d] [--period hour|day] [--hours 10-14]`.
   Several entities give one table, a column each. Counters (`total_increasing`) need `--type change`.
+  Did a change help? `ha-wb stats <entity>... --compare <date> [--days N]`: before and after the date, equally long.
 - Why an automation or script did (not) do its job: `ha-wb trace <automation|script> [--max 10]`, one line per
   stored run: trigger, the condition it stopped at, the actions that ran, errors. `--run <id>` shows one run
   step by step. Use it instead of `ha_get_automation_traces`, whose answers are large.

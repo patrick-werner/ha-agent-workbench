@@ -982,3 +982,29 @@ def test_health_groups_by_device_and_skips_normal_states(ha, project):
     assert "button.restart_router" in wb(project, url, "haclient.py", "health", "--unknown").stdout
     update(data, all_states=[st("sun.sun", "above_horizon", 30), st("sensor.door_battery", "80", 3, device_class="battery")])
     assert "Nothing down for 6 h or longer" in wb(project, url, "haclient.py", "health").stdout
+
+
+def test_stats_compare_before_and_after_a_date(ha, project, monkeypatch):
+    monkeypatch.setenv("TZ", "UTC")
+    data, url = ha
+    cut = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=2)).replace(minute=0, second=0, microsecond=0)
+    hours = [cut + dt.timedelta(hours=h) for h in range(-30, 30)]  # 30 h either side, only 24 count with --days 1
+    ms = lambda t: int(t.timestamp() * 1000)  # noqa: E731
+    update(data, statistics={
+        "sensor.room_temp": [{"start": ms(t), "mean": 20.0 if t < cut else 22.0, "min": 18.0 if t < cut else 21.0,
+                              "max": 23.0 if t < cut else 24.0} for t in hours],
+        "sensor.energy": [{"start": ms(t), "change": 0.5 if t < cut else 0.25} for t in hours]})
+    r = wb(project, url, "haclient.py", "stats", "sensor.room_temp", "sensor.energy", "sensor.none",
+           "--compare", cut.isoformat(), "--days", "1")
+    assert r.returncode == 0, r.stderr
+    lines = [" ".join(z.split()) for z in r.stdout.splitlines()]
+    assert lines[0].endswith("(1 days each, hour values)")
+    assert lines[1:] == [
+        "sensor.room_temp mean 20 22 +2 (+10 %)", "min 18 21 +3 (+17 %)", "max 23 24 +1 (+4 %)", "values 24 24",
+        "sensor.energy change 12 6 -6 (-50 %)", "values 24 24",
+        "sensor.none (no long-term statistics: only entities with a state_class have them)"]
+    r = wb(project, url, "haclient.py", "stats", "sensor.room_temp", "--compare", cut.isoformat(), "--days", "1",
+           "--hours", f"{cut.hour}")
+    assert "only hours" in r.stdout and " ".join(r.stdout.split()).count("values 1 1") == 1
+    r = wb(project, url, "haclient.py", "stats", "sensor.room_temp", "--compare", "10m")
+    assert r.returncode == 1 and "at least an hour in the past" in r.stderr

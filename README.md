@@ -247,7 +247,7 @@ pull it after changes (each session start reports when HA and the mirror differ)
 | Command | Does |
 |---|---|
 | `ha-wb state sensor.a sensor.b [--attrs a,b]` | current states, one line each |
-| `ha-wb stats sensor.a [sensor.b …] [--type change] [--start 7d] [--period day] [--hours 10-14]` | long-term statistics, one line per period, a column per entity; `--csv file` writes them to a file |
+| `ha-wb stats sensor.a [sensor.b …] [--type change] [--start 7d] [--period day] [--hours 10-14]` | long-term statistics, one line per period, a column per entity; `--csv file` writes them to a file; `--compare 2026-11-27 [--days 14]` puts the periods before and after a date side by side (mean, min, max; change for counters) |
 | `ha-wb history sensor.a [sensor.b …] [--start 24h] [--summary] [--max 200]` | state changes, one line each; `--summary`: changes and time per state; `--csv file` |
 | `ha-wb mirror [--check] [kind \| automation.<id>]` | pull into the mirror, or report drift |
 | `ha-wb inventory` | regenerate the inventory |

@@ -37,7 +37,8 @@ ha-wb <command> [args]
   state ENTITY... [--attrs a,b]           current states, one line each
   stats ENTITY... [--type change] [--start 7d] [--period day] [--hours 10-14]
                                           long-term statistics, one line per period,
-                                          a column per entity
+                                          a column per entity; --compare DATE [--days N]:
+                                          before and after a date
   history ENTITY... [--start 24h] [--summary] [--max 200]
                                           state changes, one line each; --summary:
                                           changes and time per state

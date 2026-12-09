@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `ha-wb stats <entity>... --compare <date> [--days N] [--hours 10-14]`: the periods before and after a date side
+  by side, equally long (by default the time since the date in whole days, at most 30): mean, min and max of
+  measurements, the sum of changes for counters, with the difference. Hour values up to 3 days, else day values.
+
 ## 0.6.0 (2026-12-09)
 
 - `ha-wb health [--hours 6] [--battery 20]`: what is broken right now, from all states in one call. Devices whose
