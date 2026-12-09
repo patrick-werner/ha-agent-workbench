@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `ha-wb refs`: references to entities that no longer exist (renamed, deleted) or are disabled, from the mirror
+  and inventory without MCP. Looks only where an entity id belongs (entity keys, targets, scene entities,
+  energy statistics, blueprint inputs, `states('...')` and quoted ids in templates and card JavaScript), so prose
+  and service names are not reported. Exit code 1 if an entity is missing.
+- `ha-wb who` also reads YAML files with tags like `!include` and `!secret` (they were skipped).
 - Mirror: new kinds `energy` (Energy dashboard preferences), `resources` (dashboard resources, with the content of
   inline ones) and `zones` (coordinates and radius, not who is in a zone). `energy` and `resources` are in the
   default `mirror_kinds`; `zones` is opt-in because the home zone holds the home's location. A kind whose ha-mcp

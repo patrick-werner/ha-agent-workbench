@@ -36,6 +36,9 @@ If something does not work (no connection, missing tools, hooks silent), run `ha
   automations, scripts, scenes, dashboards and helpers trigger on it, read, set, run or show it. Run it before
   changing or renaming an entity, and when two automations may work against each other.
 - What runs when: `ha-wb timeline`, time and sun triggers of all automations in order of the day.
+- Broken references: `ha-wb refs`, from the mirror and inventory without MCP: entities that automations,
+  scripts, scenes, dashboards, helpers, energy preferences and YAML files refer to but that no longer exist
+  (renamed, deleted) or are disabled. Run it after renaming or deleting entities, after `ha-wb inventory`.
 - Data for your own analysis: `--csv <file>` on `stats` and `history` writes a file instead of chat lines.
 - What changed in HA: `ha-wb changes [--since 7d|2026-01-10]`, one line per mirror commit with the
   objects touched, plus what was pulled but not committed.

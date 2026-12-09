@@ -7,9 +7,13 @@
     ha-wb who cover.living_room           who triggers on, reads, sets, runs or shows this entity
     ha-wb who 'cover.*' --conflicts       entities set by more than one automation
     ha-wb timeline                        time and sun triggers of all automations, in order of the day
+    ha-wb refs                            references to entities that do not exist (renamed, deleted) or are
+                                          disabled; exit 1 if any is missing
 
 Entity ids are recognised against the inventory, so service names like light.turn_on are not taken for
-entities. Roles: trigger (in a trigger), reads (conditions, templates), sets (target of a service call,
+entities. refs looks only where an entity id must be (entity_id, entity, entities, target, scene entities,
+energy statistics, blueprint inputs, and states('...'), is_state('...'), states.x.y in templates), so text
+that merely looks like an id is not reported. Roles: trigger (in a trigger), reads (conditions, templates), sets (target of a service call,
 or a scene's entity), runs (a script or scene it starts), shows (on a dashboard), input (blueprint input).
 """
 
@@ -33,9 +37,16 @@ READ_KEYS = {"conditions", "condition", "if", "while", "until", "wait_template",
 ROLE_ORDER = ["trigger", "reads", "input", "sets", "runs", "shows"]
 
 
+class Loader(yaml.SafeLoader):
+    """Reads HA's YAML tags (!include, !secret, !input, ...) as None instead of failing on them."""
+
+
+Loader.add_multi_constructor("!", lambda loader, suffix, node: None)
+
+
 def load(path: Path):
     try:
-        return yaml.safe_load(path.read_text())
+        return yaml.load(path.read_text(), Loader=Loader)  # noqa: S506 - a SafeLoader subclass
     except (OSError, yaml.YAMLError):
         return None
 
@@ -167,6 +178,135 @@ def who(cfg: wbconfig.Config, patterns: list[str], conflicts: bool) -> None:
             print(f"  note     set by {len(setters)} automations: check that they do not work against each other")
 
 
+FULL_ID = re.compile(r"[a-z_]+\.[a-z0-9_]+")
+ENTITY_KEYS = {"entity_id", "entity_ids", "entity", "entities", "camera_image", "source"}
+TEMPLATE_REFS = [re.compile(r"""\b(?:states|is_state|state_attr|is_state_attr|has_value|state_translated|expand)"""
+                            r"""\(\s*['"]([a-z_]+\.[a-z0-9_]+)['"]"""),
+                 re.compile(r"\bstates\.([a-z_]+\.[a-z0-9_]+)\b")]
+# In template and JavaScript code, an id in quotes counts too ({% set e = 'sensor.x' %}, const ids = ['sensor.x']),
+# unless it is a service name.
+QUOTED_ID = re.compile(r"""['"]([a-z_]+\.[a-z0-9_]+)['"]""")
+CODE_MARKS = ("{{", "{%", "[[[", "=>", "hass.states", "const ", "let ")
+SERVICE_VERBS = {"turn_on", "turn_off", "toggle", "reload", "press", "set_value", "select_option", "select_next",
+                 "select_previous", "increment", "decrement", "reset", "open", "close", "lock", "unlock", "trigger",
+                 "start", "stop", "pause", "set_temperature", "set_hvac_mode", "set_preset_mode", "set_fan_mode",
+                 "open_cover", "close_cover", "stop_cover", "set_cover_position", "set_cover_tilt_position",
+                 "open_cover_tilt", "close_cover_tilt", "set_percentage", "set_datetime", "set_options",
+                 "send_command", "install", "skip", "play_media", "media_play", "media_pause", "media_stop",
+                 "volume_set", "volume_mute", "return_to_base", "locate", "clean_spot", "start_mowing", "dock",
+                 "send_message", "create", "dismiss", "set_level", "add_item", "update_item", "remove_item",
+                 "get_items", "get_forecasts", "get_events", "snapshot", "apply", "turn_on_off"}
+# Entity domains of Home Assistant; anything else in an entity position is no entity (a service, a file name).
+ENTITY_DOMAINS = {
+    "ai_task", "air_quality", "alarm_control_panel", "assist_satellite", "automation", "binary_sensor", "button",
+    "calendar", "camera", "climate", "conversation", "counter", "cover", "date", "datetime", "device_tracker",
+    "event", "fan", "geo_location", "group", "humidifier", "image", "image_processing", "input_boolean",
+    "input_button", "input_datetime", "input_number", "input_select", "input_text", "lawn_mower", "light", "lock",
+    "media_player", "notify", "number", "person", "plant", "remote", "scene", "schedule", "script", "select",
+    "sensor", "siren", "stt", "sun", "switch", "text", "time", "timer", "todo", "tts", "update", "vacuum", "valve",
+    "wake_word", "water_heater", "weather", "zone"}
+
+
+def ids_in(value) -> set[str]:
+    """Entity ids in a value that must hold entity ids: a string (also "a, b"), a list, or a dict keyed by them."""
+    if isinstance(value, str):
+        if "{{" in value or "{%" in value:
+            return set()  # a template picks the entity at run time
+        return {p.strip().lower() for p in value.split(",") if FULL_ID.fullmatch(p.strip().lower())}
+    if isinstance(value, list):
+        return set().union(*(ids_in(v) for v in value if isinstance(v, str))) if value else set()
+    if isinstance(value, dict):  # scene entities: {light.kitchen: {state: on}}
+        return {k.lower() for k in value if isinstance(k, str) and FULL_ID.fullmatch(k.lower())}
+    return set()
+
+
+def refs_in(node) -> set[str]:
+    """Every entity id the node refers to, found only where the structure says an entity id goes."""
+    found: set[str] = set()
+    if isinstance(node, dict):
+        for k, v in node.items():
+            key = str(k)
+            if key in ENTITY_KEYS or key.startswith(("stat_", "entity_energy")):
+                found |= ids_in(v)
+            if key == "use_blueprint" and isinstance(v, dict):
+                found |= blueprint_ids(v.get("input"))
+            found |= refs_in(v)
+    elif isinstance(node, list):
+        for v in node:
+            found |= refs_in(v)
+    elif isinstance(node, str):
+        for rx in TEMPLATE_REFS:
+            found |= {m.lower() for m in rx.findall(node)}
+        if any(mark in node for mark in CODE_MARKS):
+            found |= {m.lower() for m in QUOTED_ID.findall(node) if m.split(".", 1)[1] not in SERVICE_VERBS}
+    return found
+
+
+def blueprint_ids(inputs) -> set[str]:
+    """Blueprint inputs have free names: take every value that is exactly an entity id."""
+    if isinstance(inputs, dict):
+        return set().union(*(blueprint_ids(v) for v in inputs.values())) if inputs else set()
+    if isinstance(inputs, list):
+        return set().union(*(blueprint_ids(v) for v in inputs)) if inputs else set()
+    return ids_in(inputs) if isinstance(inputs, str) else set()
+
+
+def mirror_objects(cfg: wbconfig.Config):
+    """(name, content) of every object in the mirror that can refer to entities."""
+    m = cfg.mirror_path
+    single = {"automations": "automation.", "scripts": "script.", "scenes": "scene."}
+    for kind, prefix in single.items():
+        for p in sorted((m / kind).glob("*.yaml")):
+            yield f"{prefix}{p.stem}", load(p)
+    for p in sorted((m / "dashboards").glob("*.yaml")):
+        yield f"dashboard {p.stem}", load(p)
+    for p in sorted((m / "helpers").glob("*.yaml")):
+        yield f"helpers {p.stem}", load(p)
+    if (m / "energy" / "prefs.yaml").exists():
+        yield "energy preferences", load(m / "energy" / "prefs.yaml")
+    for p in sorted((m / "yaml").rglob("*.yaml")) if (m / "yaml").exists() else []:
+        if "blueprints" not in p.parts:  # blueprints name their entities through !input
+            yield f"file {p.relative_to(m).as_posix()}", load(p)
+
+
+def refs(cfg: wbconfig.Config) -> int:
+    tsv = cfg.inventory_path / "entities.tsv"
+    if not tsv.exists():
+        sys.exit("No inventory: run `ha-wb inventory` first.")
+    with tsv.open(newline="") as f:
+        rows = list(csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE))
+    known = {r["entity_id"].lower() for r in rows}
+    disabled = {r["entity_id"].lower() for r in rows if "disabled" in (r.get("flags") or "").split(",")}
+    m = cfg.mirror_path
+    for kind in ("automations", "scripts", "scenes"):
+        known |= {f"{kind[:-1]}.{p.stem}" for p in (m / kind).glob("*.yaml")}
+    domains = ENTITY_DOMAINS | {e.split(".", 1)[0] for e in known}
+    missing: dict[str, set[str]] = {}
+    off: dict[str, set[str]] = {}
+    for name, content in mirror_objects(cfg):
+        for e in refs_in(content):
+            if e.split(".", 1)[0] not in domains or e == name:
+                continue  # not an entity domain: a service, attribute path or file name
+            if e not in known:
+                missing.setdefault(e, set()).add(name)
+            elif e in disabled:
+                off.setdefault(e, set()).add(name)
+    for title, hits in (("Missing (not in the inventory)", missing), ("Disabled", off)):
+        if hits:
+            print(title)
+            for e, objs in sorted(hits.items()):
+                print(f"  {e}  <- {', '.join(sorted(objs))}")
+    if missing or off:
+        meta = cfg.inventory_path / "_meta.md"
+        stamp = next((z.split(":", 1)[1].strip() for z in meta.read_text().splitlines() if z.startswith("- As of:")),
+                     "") if meta.exists() else ""
+        print(f"{len(missing)} missing, {len(off)} disabled. Inventory as of {stamp or '?'}: "
+              "after adding entities, run `ha-wb inventory` first.")
+    else:
+        print("Every entity the mirror refers to exists and is enabled.")
+    return 1 if missing else 0
+
+
 def clock(v: str) -> str:
     return v[:5] if re.fullmatch(r"\d{1,2}:\d{2}(:\d{2})?", v) else v
 
@@ -236,10 +376,13 @@ def main() -> None:
     w.add_argument("entity", nargs="+", help="entity ids or glob patterns, e.g. 'cover.*'")
     w.add_argument("--conflicts", action="store_true", help="only entities set by more than one automation")
     sub.add_parser("timeline", help="time and sun triggers in order of the day")
+    sub.add_parser("refs", help="references to entities that do not exist or are disabled")
     a = ap.parse_args()
     cfg = wbconfig.load()
     if a.cmd == "who":
         who(cfg, a.entity, a.conflicts)
+    elif a.cmd == "refs":
+        sys.exit(refs(cfg))
     else:
         timeline(cfg)
 

@@ -639,3 +639,56 @@ def test_timeline_orders_times_and_sun(project):
     assert mq(project, "timeline").stdout.splitlines() == [
         "Fixed times", "  07:30  automation.sun  Sun protection  [only mon,tue]",
         "Sun", "  sunset -00:30:00  automation.rain  Rain"]
+
+
+def test_refs_finds_missing_and_disabled_entities_only_where_ids_belong(project):
+    query_project(project)
+    r = mq(project, "refs")
+    assert r.returncode == 0 and "Every entity the mirror refers to exists" in r.stdout
+    inv = project / "inventory" / "entities.tsv"
+    inv.write_text(inv.read_text().replace("entity_id\tname\n", "entity_id\tname\tflags\n").replace("\tx\n", "\tx\t\n")
+                   + "switch.old_plug\tx\tdisabled,config\n")
+    m = project / "ha"
+    (m / "automations" / "unlatch.yaml").write_text(yaml.safe_dump({
+        "alias": "Unlatch", "description": "Was sensor.prose_only before the rename",
+        "triggers": [{"trigger": "state", "entity_id": ["input_button.latch"]},
+                     {"trigger": "template", "value_template": "{{ states('sensor.gone') | float > 3 }}"}],
+        "conditions": [{"condition": "template", "value_template": "{{ trigger.to_state.state != 'x' }}"}],
+        "actions": [{"action": "light.turn_on", "target": {"entity_id": "light.hall"}},
+                    {"action": "switch.turn_off", "entity_id": "switch.old_plug"},
+                    {"action": "{{ 'light.turn_on' if is_state('light.hall', 'off') else 'light.turn_off' }}",
+                     "target": {"entity_id": "{{ trigger.entity_id }}"}}]}))
+    (m / "scenes" / "night.yaml").write_text(yaml.safe_dump({"entities": {"light.renamed": {"state": "off"}}}))
+    (m / "dashboards" / "power.yaml").write_text(yaml.safe_dump({"views": [{"cards": [
+        {"type": "entities", "entities": ["sensor.power", {"entity": "sensor.old_power"}]},
+        {"type": "custom:apexcharts-card", "series": [{"entity": "sensor.power",
+                                                       "data_generator": "const ids = ['sensor.js_gone']; return [];"}]},
+        {"type": "markdown", "content": "{% set e = 'sensor.macro_gone' %}{{ states(e) }}"},
+        {"type": "picture", "image": "/local/plan.png"}]}]}))
+    (m / "helpers").mkdir()
+    (m / "helpers" / "utility_meter.yaml").write_text(yaml.safe_dump([{"title": "Daily", "options": {"source": "sensor.meter_gone"}}]))
+    (m / "energy").mkdir()
+    (m / "energy" / "prefs.yaml").write_text(yaml.safe_dump({"energy_sources": [
+        {"type": "grid", "stat_energy_from": "sensor.grid_gone", "stat_cost": None}]}))
+    (m / "yaml").mkdir()
+    (m / "yaml" / "configuration.yaml").write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\nhttp:\n  api_password: !secret pw\n"
+        "template:\n- sensor:\n  - name: Dew\n    default_entity_id: sensor.dew\n"
+        "    state: \"{{ states.sensor.yaml_gone.state }}\"\n")
+    (m / "automations" / "bp.yaml").write_text(yaml.safe_dump({
+        "alias": "From blueprint", "use_blueprint": {"path": "motion_light.yaml",
+                                                     "input": {"motion": "binary_sensor.bp_gone", "delay": 120}}}))
+    r = mq(project, "refs")
+    assert r.returncode == 1, r.stderr
+    out = r.stdout
+    for line in ["  input_button.latch  <- automation.unlatch", "  sensor.gone  <- automation.unlatch",
+                 "  light.renamed  <- scene.night", "  sensor.old_power  <- dashboard power",
+                 "  sensor.js_gone  <- dashboard power", "  sensor.macro_gone  <- dashboard power",
+                 "  sensor.meter_gone  <- helpers utility_meter", "  sensor.grid_gone  <- energy preferences",
+                 "  sensor.yaml_gone  <- file yaml/configuration.yaml", "  binary_sensor.bp_gone  <- automation.bp",
+                 "Disabled\n  switch.old_plug  <- automation.unlatch"]:
+        assert line in out, line
+    # prose, services, attribute paths, templates choosing the entity, file names, own definitions: not references
+    for word in ("prose_only", "turn_on", "turn_off", "trigger.", "plan.png", "sensor.dew", "light.hall", "sensor.power"):
+        assert word not in out, word
+    assert "10 missing, 1 disabled" in out
