@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Demo GIF: opens with `ha-wb health` ("Is anything broken?"); no white line under shorter scenes.
+
 ## 0.7.0 (2026-12-09)
 
 - `ha-wb restore <dashboard url_path> [--list] [--at ...]`: earlier versions of a dashboard from the mirror's git

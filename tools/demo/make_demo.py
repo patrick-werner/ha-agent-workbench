@@ -49,6 +49,19 @@ ENTITIES = [
     ("sensor.old_power_1", "Old plug 1", None), ("sensor.old_power_2", "Old plug 2", None),
     ("light.hall", "Hall", "hall"), ("binary_sensor.living_room_window", "Living room window", "living_room"),
 ]
+# Entities on devices, for `ha-wb health`: (entity, name, area, device id, platform, diagnostic)
+DEVICE_ENTITIES = [
+    ("switch.garden_valve", "Garden valve", "garden", "dev_valve", "mqtt", False),
+    ("sensor.garden_valve_battery", "Garden valve battery", "garden", "dev_valve", "mqtt", True),
+    ("sensor.inverter_east_power", "Inverter east string", "roof", "dev_inverter", "solar_inverter", False),
+    ("sensor.inverter_west_power", "Inverter west string", "roof", "dev_inverter", "solar_inverter", False),
+    ("sensor.inverter_energy_today", "Inverter energy today", "roof", "dev_inverter", "solar_inverter", False),
+    ("binary_sensor.hall_motion", "Hall motion", "hall", "dev_motion", "zigbee", False),
+    ("sensor.hall_motion_battery", "Hall motion battery", "hall", "dev_motion", "zigbee", True),
+]
+DEVICES = [{"device_id": "dev_valve", "name": "Garden valve", "area_id": "garden"},
+           {"device_id": "dev_inverter", "name": "Solar inverter", "area_id": "roof"},
+           {"device_id": "dev_motion", "name": "Hall motion sensor", "area_id": "hall"}]
 
 SUN_V1 = {"id": "1701", "alias": "Living room: sun protection",
           "triggers": [{"trigger": "numeric_state", "entity_id": "sun.sun", "attribute": "elevation", "above": 20}],
@@ -82,11 +95,30 @@ def demo_data() -> dict:
         {"entity_id": "cover.living_room", "state": "closed", "when": at(0, 14, 7).timestamp(), **sun_ctx},
         {"entity_id": "cover.living_room", "state": "open", "when": at(0, 15, 30).timestamp()},
     ]
+    now = dt.datetime.now(dt.timezone.utc)
+
+    def state(eid: str, value: str, hours_ago: float, **attrs) -> dict:
+        return {"entity_id": eid, "state": value, "attributes": attrs,
+                "last_changed": (now - dt.timedelta(hours=hours_ago)).isoformat()}
+    all_states = [state("sun.sun", "above_horizon", 80)]  # HA started 80 h ago
+    all_states += [state(e, "on" if e.startswith(("light.", "input_boolean.")) else "closed" if e.startswith("cover.")
+                         else "off" if e.startswith("binary_sensor.") else "21.5", 3) for e, _, _ in ENTITIES[2:]]
+    all_states += [state("switch.garden_valve", "unavailable", 28), state("sensor.garden_valve_battery", "unavailable", 28),
+                   state("sensor.inverter_east_power", "1240", 0.2), state("sensor.inverter_west_power", "unavailable", 19),
+                   state("sensor.inverter_energy_today", "6.8", 0.2), state("binary_sensor.hall_motion", "off", 1),
+                   state("sensor.hall_motion_battery", "8", 5, device_class="battery"),
+                   state("automation.sun_protection", "on", 30), state("automation.blinds_evening", "on", 30),
+                   state("automation.garden_watering", "off", 74, friendly_name="Garden: watering")]
     return {
         "automations": {"sun_protection": SUN_V1},
         "scripts": {}, "dashboards": {}, "helpers": {},
-        "entities": [{"entity_id": e, "friendly_name": n, "area_id": a} for e, n, a in ENTITIES],
-        "areas": [{"area_id": a, "name": a.replace("_", " ").title()} for a in ("living_room", "roof", "hall")],
+        "entities": [{"entity_id": e, "friendly_name": n, "area_id": a} for e, n, a in ENTITIES]
+                    + [{"entity_id": e, "friendly_name": n, "area_id": a, "device_id": dev, "platform": plat}
+                       for e, n, a, dev, plat, _ in DEVICE_ENTITIES],
+        "devices": DEVICES,
+        "registry": [{"entity_id": e, "entity_category": "diagnostic"} for e, *_, diag in DEVICE_ENTITIES if diag],
+        "all_states": all_states,
+        "areas": [{"area_id": a, "name": a.replace("_", " ").title()} for a in ("living_room", "roof", "hall", "garden")],
         "states": {"sensor.backup_last_successful_automatic_backup": {"state": (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=6)).isoformat()}},
         "statistics": stats, "logbook": logbook,
     }
@@ -173,6 +205,7 @@ def transcript(d: Demo) -> list[dict]:
     s = d.hook("session", hook_event_name="SessionStart", source="startup")
     scenes.append({"event": "new session: the hook tells the agent what was edited in the HA UI",
                    "hook": ("SessionStart", "note", s["additionalContext"])})
+    scenes.append({"ask": "Is anything broken?", "cmd": "ha-wb health", "out": d.wb("health")})
     scenes.append({"ask": "What changed in Home Assistant this week, and why?",
                    "cmd": "ha-wb changes --since 10d", "out": d.wb("changes", "--since", "10d")})
     scenes.append({"ask": "Why did the living room blinds close again at 14:07?",
@@ -258,9 +291,11 @@ def scene_html(sc: dict, typed: int | None = None, show_cmd: bool = True, show_o
     return "".join(parts)
 
 
-def page(body: str, width: int, min_h: int, radius: int = 14) -> str:
+def page(body: str, width: int, min_h: int, radius: int = 14, bg: str = "transparent") -> str:
+    """bg: the page behind the window; the GIF uses the window colour, so a rounding row below it is not white."""
     dots = "".join(f'<span class="dot" style="background:{c}"></span>' for c in ("#ee6a5f", "#f5be4f", "#62c554"))
-    return (f"<html><head><style>{CSS % {'w': width, 'h': min_h, 'fs': 15.5 if width > 1000 else 16, 'r': radius}}</style></head><body><div class='win'>"
+    css = CSS % {'w': width, 'h': min_h, 'fs': 15.5 if width > 1000 else 16, 'r': radius}
+    return (f"<html><head><style>{css} html, body {{ background: {bg}; }}</style></head><body><div class='win'>"
             f"<div class='bar'>{dots}<span style='margin-left:10px'>ha-agent-workbench · example session "
             f"(demo data)</span></div><div class='body'>{body}</div></div></body></html>")
 
@@ -279,7 +314,7 @@ def render(scenes: list[dict], out_png: Path, out_gif: Path) -> None:
                        + "\n\nWrite it back with ha_config_set_automation(…), then mirror and log.")
                   if sc.get("cmd", "").startswith("ha-wb restore") else sc for sc in scenes]
         # Still image: the troubleshooting and undo story on one screen.
-        still = [scenes[i] for i in (2, 3, 4, 5)]
+        still = [sc for sc in scenes if sc.get("cmd", "").split(" ")[1:2] in (["why"], ["who"], ["stats"], ["restore"])]
         pg = browser.new_page(viewport={"width": WIDTH, "height": 600}, device_scale_factor=2)
         pg.set_content(page("".join(scene_html(s) for s in still), WIDTH, 0))
         pg.locator(".win").screenshot(path=str(out_png), omit_background=True)
@@ -290,7 +325,7 @@ def render(scenes: list[dict], out_png: Path, out_gif: Path) -> None:
         frames: list[tuple[bytes, int]] = []
 
         def shot(body: str, ms: int) -> None:
-            pg.set_content(page(body, GIF_WIDTH, MIN_H, radius=0))
+            pg.set_content(page(body, GIF_WIDTH, MIN_H, radius=0, bg="#1f2227"))
             frames.append((pg.locator(".win").screenshot(), ms))
 
         for sc in scenes:
