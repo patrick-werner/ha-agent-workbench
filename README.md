@@ -58,7 +58,7 @@ pouring thousands of tokens of JSON into the chat.
 | 🗂️ **Inventory** | Every entity, device, area and helper in plain files. The agent finds `light.kitchen_counter` with `grep`, not with a search call. |
 | 🪞 **Mirror** | Automations, scripts, scenes, dashboards, helpers and YAML files pulled into git, read-only. You see every change, including the ones made in the HA UI: each session starts with a note of what changed there since the last pull. |
 | 📓 **Change journal** | A changelog that says why each change was made, plus a backlog. With `auto_commit` every entry commits the mirror, so `ha-wb changes` reads as a list of reasons. |
-| ↩️ **Undo** | `ha-wb restore automation.x` finds the previous version (or the one from last Tuesday) in the mirror's git history and hands the agent the call that writes it back. Deleted automations, scripts and scenes too. |
+| ↩️ **Undo** | `ha-wb restore automation.x` finds the previous version (or the one from last Tuesday) in the mirror's git history and hands the agent the call that writes it back. Deleted automations, scripts and scenes too; dashboards go back through `ha-wb dashboard push` with the diff first. |
 | ⚡ **Compact CLI** | `ha-wb` returns states, state changes and statistics as one line each (several entities as one table), lists what changed since a date, and takes dashboard screenshots. |
 | 🛡️ **Seatbelts** | The agent edits your configuration, so the risky moves need your OK: saving an automation that would unlock a door or open the garage later on its own, removing entities, devices or integrations, Core and OS updates, restarts, switching locks, alarms, valves, sirens and gates. Generated files stay read-only; the agent is reminded to mirror and log. |
 
@@ -261,7 +261,7 @@ pull it after changes (each session start reports when HA and the mirror differ)
 | `ha-wb refs` | references to entities that no longer exist (renamed, deleted) or are disabled, in automations, scripts, scenes, dashboards, helpers, energy preferences and YAML files. From the mirror and inventory |
 | `ha-wb changes [--since 7d]` | what changed in HA, one line per commit of the mirror with the objects touched |
 | `ha-wb dashboard push dashboard-home home.yaml [--dry] [--force] [--screenshot]` | write a dashboard: stops if it was changed in the HA UI since the last mirror pull, shows the diff against the mirror, writes, pulls the mirror; `--screenshot` before and after side by side. Generator scripts use `publish_dashboard()` |
-| `ha-wb restore automation.<id> [--list] [--at 2026-01-10 \| <commit>]` | earlier version from the mirror's git history, with diff and the call that writes it back; also `script.` and `scene.` |
+| `ha-wb restore automation.<id> [--list] [--at 2026-01-10 \| <commit>]` | earlier version from the mirror's git history, with diff and the call that writes it back; also `script.` and `scene.`, and a dashboard by its URL path (`ha-wb restore dashboard-home`): its old config goes to a file for `ha-wb dashboard push` |
 | `ha-wb note log "Text"` / `todo "Section" "Text"` / `done "Start"` | changelog and backlog; with `auto_commit` the entry commits changelog, mirror and inventory |
 | `ha-wb screenshot <url_path> [--view v] [--mobile] [--dark] [--element sel] [--sizes phone,tablet,desktop]` | PNG of a dashboard; `--sizes` puts several widths side by side in one image |
 | `ha-wb approve <keys>` | allow one guarded call (Codex) |

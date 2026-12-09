@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -1008,3 +1009,34 @@ def test_stats_compare_before_and_after_a_date(ha, project, monkeypatch):
     assert "only hours" in r.stdout and " ".join(r.stdout.split()).count("values 1 1") == 1
     r = wb(project, url, "haclient.py", "stats", "sensor.room_temp", "--compare", "10m")
     assert r.returncode == 1 and "at least an hour in the past" in r.stderr
+
+
+def test_restore_dashboard_through_push(ha, project):
+    data, url = ha
+    env = {**os.environ, "GIT_CEILING_DIRECTORIES": str(project.parent), "HOME": str(project.parent)}
+    git = lambda *a: subprocess.run(["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *a],  # noqa: E731
+                                    cwd=project, check=True, capture_output=True)
+    git("init", "-q")
+    assert wb(project, url, "mirror.py", "dashboards").returncode == 0
+    git("add", "-A")
+    git("commit", "-qm", "first")
+    d = json.loads(data.read_text())
+    d["dashboards"]["dashboard-home"] = {"views": [{"title": "Home, rebuilt", "cards": [{"type": "tile", "entity": "sun.sun"}]}]}
+    data.write_text(json.dumps(d))
+    wb(project, url, "mirror.py", "dashboards")
+    git("add", "-A")
+    git("commit", "-qm", "second")
+    r = subprocess.run([sys.executable, str(SCRIPTS / "restore.py"), "dashboard-home"], cwd=project, env=env,
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert "dashboard dashboard-home: version" in r.stdout and "+- title: Home" in r.stdout
+    assert "config:" not in r.stdout  # a dashboard's config goes to a file, not into the output
+    saved = Path(re.search(r"Old config saved to (\S+)", r.stdout).group(1))
+    assert saved.is_relative_to(project.parent) and yaml.safe_load(saved.read_text()) == DATA["dashboards"]["dashboard-home"]
+    assert f"ha-wb dashboard push dashboard-home {saved} --dry" in r.stdout
+    r = wb(project, url, "dashboard.py", "push", "dashboard-home", str(saved))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert json.loads(data.read_text())["dashboards"]["dashboard-home"] == DATA["dashboards"]["dashboard-home"]
+    r = subprocess.run([sys.executable, str(SCRIPTS / "restore.py"), "dashboard-nope"], cwd=project, env=env,
+                       capture_output=True, text=True)
+    assert r.returncode == 1 and "no history" in r.stderr

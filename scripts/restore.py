@@ -2,14 +2,17 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml>=6"]
 # ///
-"""Undo through the mirror: find an earlier version of an automation, script or scene in git and print
-the ha-mcp call that writes it back. Never writes to Home Assistant itself; the agent makes the call, so
-the guard hooks and the changelog reminder apply as for any other change.
+"""Undo through the mirror: find an earlier version of an automation, script, scene or dashboard in git and
+print how to write it back. Never writes to Home Assistant itself; the agent makes the call, so the guard
+hooks and the changelog reminder apply as for any other change.
 
     ha-wb restore automation.porch_light --list        versions in the mirror's git history
     ha-wb restore automation.porch_light               the version before the current one
     ha-wb restore automation.porch_light --at 2026-01-10       as it was at that time (or --at <commit>)
+    ha-wb restore dashboard-home [--at ...]            a dashboard by its URL path
 
+Automations, scripts and scenes come with the ha-mcp call and their config. A dashboard is too large for
+that: its old config goes to a file, written back with `ha-wb dashboard push` (lock, diff, mirror).
 Also restores objects that were deleted in HA, from their last mirrored version.
 """
 
@@ -28,7 +31,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).parent))
 import wbconfig  # noqa: E402
 
-KINDS = {"automation": "automations", "script": "scripts", "scene": "scenes"}
+KINDS = {"automation": "automations", "script": "scripts", "scene": "scenes", "dashboard": "dashboards"}
 MAX_DIFF = 80
 
 
@@ -63,18 +66,42 @@ def write_call(kind: str, obj: str, old_head: dict, cur_head: dict, config: dict
     return f'ha_config_set_{kind}({kind}_id="{name}"{hash_}, config=<config below>)'
 
 
+def restore_dashboard(url_path: str, old: str, current: str | None, config: dict, found, rev: str) -> int:
+    meta = next((f"{d}  {s}" for h, d, s in found if rev and h.startswith(rev[:7])), rev)
+    out = Path.home() / ".cache" / "ha-workbench" / "restore" / f"{url_path}.{rev[:7]}.yaml"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(yaml.safe_dump(config, sort_keys=False, allow_unicode=True, width=120))
+    print(f"dashboard {url_path}: version {meta} ({rev})")
+    if current is None:
+        print("The dashboard no longer exists in HA; pushing recreates it.")
+    else:
+        strip = lambda t: [z for z in t.splitlines() if not z.startswith("# ")]  # noqa: E731
+        diff = list(difflib.unified_diff(strip(current), strip(old), "current", "restored", lineterm="", n=1))[2:]
+        print(f"Changes from the current mirror ({sum(z[:1] in '+-' for z in diff)} lines):")
+        print("\n".join(diff[:MAX_DIFF]) + (f"\n... {len(diff) - MAX_DIFF} more lines" if len(diff) > MAX_DIFF else ""))
+    print(f"\nOld config saved to {out}")
+    print(f"Check it: ha-wb dashboard push {url_path} {out} --dry")
+    print(f"Write it back: ha-wb dashboard push {url_path} {out}")
+    print(f"Then `ha-wb note log \"Restored dashboard {url_path} to {meta.split('  ')[0]}: <why>\"`.")
+    return 0
+
+
 def main() -> int:
-    ap = argparse.ArgumentParser(prog="ha-wb restore", description="Earlier version of an automation, script or scene")
-    ap.add_argument("object", help="automation.<id>, script.<id> or scene.<id>")
+    ap = argparse.ArgumentParser(prog="ha-wb restore", description="Earlier version of an automation, script, scene or dashboard")
+    ap.add_argument("object", help="automation.<id>, script.<id>, scene.<id>, or a dashboard's URL path")
     ap.add_argument("--list", action="store_true", help="list the mirrored versions")
     ap.add_argument("--at", help="a commit, or a time like 2026-01-10 or '2026-01-10 18:00' (version valid then)")
     a = ap.parse_args()
 
     cfg = wbconfig.load()
     obj = a.object.lower()
-    kind, _, name = obj.partition(".")
-    if kind not in KINDS or not name:
-        sys.exit("Only automation.<id>, script.<id> and scene.<id> can be restored.")
+    if "." not in obj:  # a dashboard by its URL path, e.g. dashboard-home
+        kind, name = "dashboard", obj.removeprefix("dashboards/").removesuffix(".yaml")
+        obj = name
+    else:
+        kind, _, name = obj.partition(".")
+    if kind not in KINDS or not name or kind == "dashboard" and "." in a.object:
+        sys.exit("Only automation.<id>, script.<id>, scene.<id> and dashboards (by URL path) can be restored.")
     if git(cfg.root, "rev-parse", "--is-inside-work-tree").returncode != 0:
         sys.exit("Restoring needs the mirror's git history: run `git init` and commit after each mirror pull.")
     path = cfg.mirror_path / KINDS[kind] / f"{name}.yaml"
@@ -116,6 +143,8 @@ def main() -> int:
 
     old_head, cur_head = header(old), header(current or "")
     config = yaml.safe_load(old)
+    if kind == "dashboard":
+        return restore_dashboard(obj, old, current, config, found, rev)
     meta = next((f"{d}  {s}" for h, d, s in found if rev and h.startswith(rev[:7])), rev)
     print(f"{obj}: version {meta} ({rev})")
     if current is None:

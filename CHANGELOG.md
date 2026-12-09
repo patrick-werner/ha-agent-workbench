@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `ha-wb restore <dashboard url_path> [--list] [--at ...]`: earlier versions of a dashboard from the mirror's git
+  history. The diff is shown; the old config goes to a file (`~/.cache/ha-workbench/restore/`), written back with
+  `ha-wb dashboard push` (lock, diff, mirror) instead of through the chat.
 - `ha-wb stats <entity>... --compare <date> [--days N] [--hours 10-14]`: the periods before and after a date side
   by side, equally long (by default the time since the date in whole days, at most 30): mean, min and max of
   measurements, the sum of changes for counters, with the difference. Hour values up to 3 days, else day values.

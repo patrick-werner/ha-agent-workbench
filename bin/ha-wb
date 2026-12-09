@@ -65,9 +65,9 @@ ha-wb <command> [args]
   dashboard push URL_PATH FILE [--dry] [--force] [--screenshot]
                                           write a dashboard: lock against UI changes, diff
                                           against the mirror, write, update the mirror
-  restore OBJ [--list] [--at TIME|COMMIT] earlier version of an automation, script or
-                                          scene from the mirror's git history, and the
-                                          call that writes it back (undo)
+  restore OBJ [--list] [--at TIME|COMMIT] earlier version of an automation, script,
+                                          scene or dashboard (by URL path) from the mirror's
+                                          git history, and how to write it back (undo)
   note log "Text" | todo "Section" "Text" | done "Start" ["Text"]
                                           changelog and backlog
   screenshot URL_PATH [--view V] [--mobile] [--dark] [--element SEL]

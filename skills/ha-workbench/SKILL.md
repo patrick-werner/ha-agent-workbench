@@ -86,6 +86,8 @@ mirror's git history, the diff and the ha-mcp call that writes it back; `--list`
 `--at 2026-01-10` or `--at <commit>` picks one. Show the user the diff, write it back with the given call and
 config, then pull and log it like any change. Commit the mirror after pulls, or the history has nothing to
 restore.
+Dashboards: `ha-wb restore <url_path> [--at …]` saves the old config to a file and prints the
+`ha-wb dashboard push` commands (first `--dry`) that write it back; push pulls the mirror itself.
 
 At session start a hook reports objects that differ between HA and the mirror (usually edits in the HA UI):
 mention them to the user and pull before relying on the mirror. The hooks remind you at the end of a turn if a
