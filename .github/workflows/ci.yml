@@ -10,8 +10,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # Every Python version on Linux; macOS once, for its own code paths (keychain). macOS runners are scarce.
+        os: [ubuntu-latest]
         python: ["3.11", "3.12", "3.13"]
+        include:
+          - os: macos-latest
+            python: "3.11"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
