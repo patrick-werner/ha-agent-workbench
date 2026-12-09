@@ -1,81 +1,130 @@
-# ha-workbench
+<p align="center">
+  <img src="assets/icon.png" alt="ha-workbench icon" width="112">
+</p>
 
-A workbench for running Home Assistant through the [ha-mcp](https://github.com/homeassistant-ai/ha-mcp)
-server with Claude Code or Codex. One plugin for both.
+<h1 align="center">ha-workbench</h1>
 
-Home Assistant stays the source of truth. Your project folder becomes its knowledge store:
+<p align="center">
+  <b>Let Claude Code or Codex run your Home Assistant – with a memory, a change history and seatbelts.</b><br>
+  A plugin for both agents, built on <a href="https://github.com/homeassistant-ai/ha-mcp">ha-mcp</a>.
+</p>
 
-- **Inventory**: every entity, device, area, integration and helper in plain files. The agent finds
-  `light.kitchen_counter` with `grep` instead of a search call.
-- **Mirror**: automations, scripts, scenes, dashboards, helpers and YAML files pulled into git, read-only.
-  You see what changed, including changes someone made in the HA UI.
-- **Change journal**: a changelog with the reason for every change, and a backlog.
-- **Guard hooks**: generated folders stay read-only; locks, alarm panels, valves, sirens, garage doors,
-  gates and backup restore/delete need your explicit approval; the agent is reminded to mirror and log.
-- **Compact CLI** (`ha-wb`): states and statistics as one line each, dashboard screenshots for visual checks.
+<p align="center">
+  <a href="https://github.com/patrick-werner/ha-workbench/actions/workflows/ci.yml"><img src="https://github.com/patrick-werner/ha-workbench/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757" alt="Claude Code plugin">
+  <img src="https://img.shields.io/badge/Codex-plugin-10A37F" alt="Codex plugin">
+  <img src="https://img.shields.io/badge/Home%20Assistant-ha--mcp-41BDF5" alt="Home Assistant via ha-mcp">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
 
-It complements ha-mcp and its best-practice skill; it does not replace them. Status: early (0.x).
+<p align="center">
+  <img src="assets/session.png" alt="Example session: the agent finds entities in the local inventory, reads states in one line each, is asked for approval before unlocking a door, cannot edit the mirror by hand, and is reminded to mirror and log a change" width="820">
+</p>
 
-## How it compares
+## Why
 
-| Project | Focus | Difference |
-|---|---|---|
-| [calexandre/homeassistant-assistant](https://github.com/calexandre/homeassistant-assistant) | skills and an SSH safety hook on top of ha-mcp, Claude Code and Copilot | YAML snapshots over SSH; no mirror of UI-managed objects, no journal |
-| [mleibetseder/home-assistant-agent-plugin](https://github.com/mleibetseder/home-assistant-agent-plugin) | agent and skills for Claude Code, opencode and Codex, strict safety rules | rules as instructions, not enforced by hooks; REST/WebSocket |
-| [komal-SkyNET/claude-skill-homeassistant](https://github.com/komal-SkyNET/claude-skill-homeassistant) | git repo of `/config`, deploy via scp | git is the source and pushes YAML to HA; the reverse of this plugin |
-| [thiagoholder/home-assistant-skills](https://github.com/thiagoholder/home-assistant-skills) | knowledge skills wired to ha-mcp | no local state |
+ha-mcp gives an agent the tools to change your Home Assistant. It does not give it a memory, a history or
+limits. After a few sessions you wonder which automation it changed, why, and what it touched in the UI
+meanwhile. ha-workbench turns a folder into the agent's workbench:
 
-Choose ha-workbench if you manage HA mostly through the UI and an agent, and want history and guard rails.
-Choose a git-first setup if YAML files are your source of truth and you want review and rollback through git:
-the mirror here is read-only, so `git revert` does not undo a change in HA.
+| | |
+|---|---|
+| 🗂️ **Inventory** | Every entity, device, area and helper in plain files. The agent finds `light.kitchen_counter` with `grep`, not with a search call. |
+| 🪞 **Mirror** | Automations, scripts, scenes, dashboards, helpers and YAML files pulled into git, read-only. You see every change, including the ones made in the HA UI. |
+| 📓 **Change journal** | A changelog that says why each change was made, plus a backlog. |
+| 🛡️ **Guard hooks** | Locks, alarms, valves, sirens, garage doors, gates and backup restore/delete need your explicit OK. Generated files stay read-only. The agent is reminded to mirror and log before it finishes. |
+| ⚡ **Compact CLI** | `ha-wb` returns states and statistics as one line each, and takes dashboard screenshots so the agent can check its own work. |
 
-## Requirements
+Home Assistant stays the single source of truth: nothing in the folder is ever written back to HA.
 
-- [ha-mcp](https://github.com/homeassistant-ai/ha-mcp) connected in Claude Code or Codex **over HTTP**
-  (`ha-wb` talks to the same URL; a stdio setup such as `uvx ha-mcp` has none). The tools rely on ha-mcp's
-  tool names; the official HA MCP server is not supported.
-- Python 3.11+ as `python3` on PATH. With an older `python3` (macOS ships 3.9) the hooks switch themselves off. [uv](https://docs.astral.sh/uv/) for `ha-wb mirror` (PyYAML) and `ha-wb screenshot` (Playwright).
-- Google Chrome for screenshots (or `uv run --with playwright playwright install chromium`).
-- macOS or Linux. Keychain lookup for the screenshot token is macOS only; elsewhere use `HA_TOKEN`.
-
-## Install
-
-**Claude Code**
-
-```
-/plugin marketplace add patrick-werner/ha-workbench
-/plugin install ha-workbench@ha-workbench
+```mermaid
+flowchart LR
+    A["Claude Code / Codex"] -- "changes, live data" --> M["ha-mcp"] --> HA[("Home Assistant")]
+    A -- "grep, read" --> W["workbench folder<br/>inventory/ · ha/ · changelog.md"]
+    HA -. "ha-wb mirror / inventory<br/>(read-only pull)" .-> W
+    G{{"guard hooks"}} -. "ask · deny · remind" .-> A
 ```
 
-**Codex**
+## Quick start
 
+1. Connect [ha-mcp](https://github.com/homeassistant-ai/ha-mcp) to Claude Code or Codex over HTTP.
+2. Install the plugin:
+
+   ```text
+   # Claude Code
+   /plugin marketplace add patrick-werner/ha-workbench
+   /plugin install ha-workbench@ha-workbench
+
+   # Codex
+   codex plugin marketplace add patrick-werner/ha-workbench
+   codex plugin add ha-workbench@ha-workbench
+   ```
+
+3. In an empty folder (or your existing HA notes repo) run the setup skill: `/ha-workbench:ha-setup` in
+   Claude Code, `$ha-setup` in Codex. It checks the prerequisites, creates the config, changelog and
+   AGENTS.md, and pulls the inventory and the mirror.
+
+Codex users: open `/hooks` once and trust the plugin's hooks; see [Codex notes](#codex-notes).
+
+## What you can ask
+
+- *"Why was the hallway light on all night?"* – finds the entity in the inventory, reads its history,
+  checks which automations in the mirror use it.
+- *"Turn the porch automation off at sunrise instead of 8:00."* – changes it through ha-mcp, pulls the new
+  version into the mirror, writes a changelog entry with the reason.
+- *"What changed in Home Assistant since Friday?"* – `git log` and `git diff` of the mirror, including
+  changes made in the UI.
+- *"Unlock the front door."* – Claude Code shows an approval prompt first; Codex stops and asks you.
+- *"Does the new energy dashboard look right on a phone?"* – takes a screenshot and looks at it.
+
+## Fewer tokens
+
+Measured on a real instance with 1,676 entities, one sample each (tokens ≈ bytes / 4):
+
+| Task | ha-workbench | Direct MCP call | Saving |
+|---|---|---|---|
+| Find an entity | `grep` the inventory: ~120 | `ha_search`: ~370–490 | 3–4× |
+| Read 3 states | `ha-wb state`: ~20 | `ha_get_state`: ~4,000 (default), ~130 (`fields=["state"]`) | 6–200× |
+| 7 days of statistics | `ha-wb stats`: ~36 | `ha_get_history`: ~400 | 11× |
+| Read an automation | mirror file: ~370 | `ha_config_get_automation`: ~730 | 2× |
+
+Pulling the whole inventory or mirror costs nothing in the chat: `ha-wb` does it outside the context.
+
+## What you get in the folder
+
+```text
+my-home/
+├── .ha-workbench.toml      settings (all optional)
+├── AGENTS.md               instructions for the agent (Claude Code: @AGENTS.md in CLAUDE.md)
+├── changelog.md            every change to HA, with the reason
+├── backlog.md              open tasks
+├── docs/gotchas/           quirks of your instance, written down when found
+├── inventory/              entities.tsv, devices, areas, integrations, helpers   (generated)
+└── ha/                     automations, scripts, scenes, dashboards, helpers, yaml (generated)
 ```
-codex plugin marketplace add patrick-werner/ha-workbench
-codex plugin add ha-workbench@ha-workbench
-```
 
-Then in Codex open `/hooks` and trust the plugin's hooks: Codex skips untrusted plugin hooks, and asks
-again after every plugin update. Add [templates/codex-config.toml](templates/codex-config.toml) to
-`~/.codex/config.toml` so Codex itself prompts before service calls.
+Keep this repository **private**: it describes your home.
 
-## Set up a project
+## Safety
 
-In an empty folder or your existing HA notes repo, ask the agent to run the **ha-setup** skill
-(`/ha-workbench:ha-setup` in Claude Code, `$ha-setup` in Codex), or do it yourself:
+| ha-workbench never… | ha-workbench enforces… |
+|---|---|
+| writes to Home Assistant itself (only the agent does, through ha-mcp) | approval before locks, alarm panels, valves, sirens, garage doors and gates are switched |
+| stores the MCP URL or any token in your folder | approval before a backup is restored or deleted |
+| sends data anywhere but your own ha-mcp server | read-only `inventory/` and `ha/` (Edit, Write, `apply_patch`, shell writes) |
+| breaks a tool call because of its own error | a reminder to mirror and log after changes |
 
-```sh
-ha-wb init            # .ha-workbench.toml, changelog.md, backlog.md, docs/gotchas/, AGENTS.md
-ha-wb inventory       # inventory/
-ha-wb mirror          # ha/
-git init && git add -A && git commit -m "Initial mirror"
-```
+<details>
+<summary>What exactly is guarded, and the limits</summary>
 
-`ha-wb` is on PATH inside Claude Code sessions; elsewhere it is `<plugin folder>/bin/ha-wb`.
-All settings are optional and documented in [templates/ha-workbench.toml](templates/ha-workbench.toml).
-The hooks are active only in folders that contain `.ha-workbench.toml`.
+Guarded are service calls in the domains `lock`, `alarm_control_panel`, `valve`, `siren`; covers with device
+class `garage`, `gate` or `door` (from the inventory), also when a cover call targets `all`, an area, device,
+floor or label; your own glob patterns; scripts and automations that are run right away (`run`,
+`run_sequence`, `run_actions`); calls through ha-mcp's tool-search proxy; ha-mcp custom tools (code mode).
 
-Recommended permissions for Claude Code (read-only ha-mcp tools allowed, destructive ones ask):
-[templates/claude-permissions.json](templates/claude-permissions.json), merged into `.claude/settings.json`.
+Limits: a script or automation that HA runs later is not checked when it is defined, and the guard sees
+only what the tool input names, so an entity reached indirectly (a script calling a script) passes.
+</details>
 
 ## Commands
 
@@ -90,40 +139,52 @@ Recommended permissions for Claude Code (read-only ha-mcp tools allowed, destruc
 | `ha-wb approve <keys>` | allow one guarded call (Codex) |
 | `ha-wb init` | set up the current folder |
 
-Skills: `ha-workbench` (the working method, loaded automatically), `ha-mirror`, `ha-inventory`, `ha-setup`.
+Skills: `ha-workbench` (the working method, loaded automatically), `ha-setup`, `ha-mirror`, `ha-inventory`.
+Settings: [templates/ha-workbench.toml](templates/ha-workbench.toml). Recommended Claude Code permissions:
+[templates/claude-permissions.json](templates/claude-permissions.json).
 
-## Hooks in detail
+## Requirements
 
-| Event | What happens |
-|---|---|
-| PreToolUse | Edits in the mirror or inventory folder are denied (Edit/Write, Codex `apply_patch`, shell redirections, `rm`, `sed -i`, `cp`/`mv`). Service calls on guarded entities and backup restore/delete need approval. |
-| PostToolUse | Remembers that a change through ha-mcp still needs a mirror pull, an inventory refresh or a changelog entry. Mirror drift that no uncommitted changelog entry explains counts as a UI change. |
-| Stop | Reminds once of whatever is still open. |
+- [ha-mcp](https://github.com/homeassistant-ai/ha-mcp) connected **over HTTP** (`ha-wb` uses the same URL; a
+  stdio setup such as `uvx ha-mcp` has none). The official HA MCP server is not supported.
+- Python 3.11+ as `python3` (macOS ships 3.9; with it the hooks switch themselves off).
+- [uv](https://docs.astral.sh/uv/) for `ha-wb mirror` and `ha-wb screenshot`; Google Chrome for screenshots.
+- macOS or Linux. The keychain lookup for the screenshot token is macOS only; elsewhere set `HA_TOKEN`.
 
-Guarded: service calls in the domains `lock`, `alarm_control_panel`, `valve`, `siren`; covers with device
-class `garage`, `gate` or `door` (from the inventory), also when a cover call targets `all`, an area, device,
-floor or label; your own glob patterns; scripts and automations that are run right away (`run`,
-`run_sequence`, `run_actions`); calls through ha-mcp's tool-search proxy; ha-mcp custom tools (code mode).
-Limits: a script or automation that HA runs later is not checked when it is defined, and the guard sees
-only what the tool input names, so an entity reached indirectly (a script calling a script) passes.
+## Codex notes
 
-**Claude Code** shows its normal approval prompt. **Codex** cannot prompt from a hook (an "ask" would let
-the call run), so the hook denies the call and tells the agent to ask you; after your yes it runs
-`ha-wb approve <keys>` in the project folder (single use, 10 minutes, stored in `.git/`) and retries.
-Approvals count in Codex only. The agent could in principle approve itself, which is why the Codex
-`approval_mode = "prompt"` setting above is the real safeguard there.
+- Codex runs plugin hooks only after you trust them in `/hooks`, and again after each plugin update.
+- A Codex hook cannot show an approval prompt, so for guarded calls the hook denies and the agent asks you.
+  After your yes it runs `ha-wb approve <keys>` (single use, 10 minutes) and retries. Because the agent
+  could approve itself, also let Codex prompt on its own: add
+  [templates/codex-config.toml](templates/codex-config.toml) to `~/.codex/config.toml`.
+- `ha-wb` is not on Codex's PATH; the skills tell the agent where it is.
 
-The Stop reminder comes once per set of open items: say "skip" and it stays quiet until something new is
-open. A hook never breaks a tool call because of its own error; it reports to stderr and lets the call through.
+## Compared with other projects
 
-## Privacy and secrets
+| Project | Focus | Difference |
+|---|---|---|
+| [calexandre/homeassistant-assistant](https://github.com/calexandre/homeassistant-assistant) | skills and an SSH safety hook on top of ha-mcp | YAML snapshots over SSH; no mirror of UI-managed objects, no journal |
+| [mleibetseder/home-assistant-agent-plugin](https://github.com/mleibetseder/home-assistant-agent-plugin) | agent and skills for Claude Code, opencode and Codex | safety rules as instructions, not enforced by hooks |
+| [komal-SkyNET/claude-skill-homeassistant](https://github.com/komal-SkyNET/claude-skill-homeassistant) | git repo of `/config`, deploy via scp | git is the source and pushes YAML to HA; the reverse of this plugin |
+| [thiagoholder/home-assistant-skills](https://github.com/thiagoholder/home-assistant-skills) | knowledge skills wired to ha-mcp | no local state |
 
-- The ha-mcp URL contains a secret. `ha-wb` reads it from `HA_MCP_URL`, `~/.claude.json` or
-  `~/.codex/config.toml` and never writes it anywhere.
-- The screenshot token comes from `HA_TOKEN`, `HA_TOKEN_FILE`, the macOS keychain or `HA_TOKEN_OP`.
-- Your mirror and inventory describe your home. Keep that repository private.
-- This repository runs [tools/privacy_check.py](tools/privacy_check.py) before every commit
-  (`git config core.hooksPath .githooks`) and in CI.
+Choose ha-workbench if you manage HA mostly through the UI and an agent and want history and guard rails.
+Choose a git-first setup if YAML files are your source of truth: the mirror here is read-only, so
+`git revert` does not undo a change in HA.
+
+## FAQ
+
+**Does it change my Home Assistant?** Only through the agent and ha-mcp, like before. The plugin itself
+only reads.
+
+**Do I need git?** No, but the mirror is far more useful with it: history and diffs are the point.
+
+**Why ha-mcp and not the official MCP server?** The CLI and hooks use ha-mcp's tool names and its config,
+dashboard and file tools, which the official server does not offer.
+
+**Is it stable?** Early (0.x), extracted from a setup that runs one home every day. The hooks are covered
+by tests; issues and pull requests are welcome.
 
 ## Development
 
@@ -133,8 +194,4 @@ claude plugin validate .
 claude --plugin-dir .          # try it in a session
 ```
 
-See [AGENTS.md](AGENTS.md) for conventions.
-
-## License
-
-MIT
+See [AGENTS.md](AGENTS.md) for conventions. MIT licensed.

@@ -3,19 +3,37 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash|mcp__.*__ha_call_service|mcp__.*__ha_bulk_control|mcp__.*__ha_manage_backup",
-        "hooks": [{"type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\" pre", "timeout": 15}]
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|apply_patch|Bash|mcp__.*__ha_(call_service|bulk_control|manage_backup|config_set_script|config_set_automation|call_\\w*tool|manage_custom_tool)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\" pre",
+            "timeout": 15
+          }
+        ]
       }
     ],
     "PostToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit|apply_patch|Bash|mcp__.*__ha_.*",
-        "hooks": [{"type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\" post", "timeout": 15}]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\" post",
+            "timeout": 15
+          }
+        ]
       }
     ],
     "Stop": [
       {
-        "hooks": [{"type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\" stop", "timeout": 15}]
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\" stop",
+            "timeout": 15
+          }
+        ]
       }
     ]
   }

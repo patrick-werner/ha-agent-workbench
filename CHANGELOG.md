@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-09)
 
 - First version, extracted from a private Home Assistant workbench: inventory, read-only mirror,
   change journal, guard hooks, `ha-wb` CLI, dashboard screenshots, skills for Claude Code and Codex.
@@ -15,3 +15,5 @@
   actions and `_meta.md` timestamps no longer ask for a changelog entry; mirror never deletes on transient
   errors or empty answers; `ha-wb` works through a symlink; config values are type-checked; privacy check
   covers more patterns, file names, commit messages and the author address.
+- README with example session, measured token savings, quick start and FAQ; icon and social preview.
+- Fixed: the PreToolUse matcher did not call the guard for scripts/automations run on save, the tool-search proxy and custom tools; a test now checks the wiring.

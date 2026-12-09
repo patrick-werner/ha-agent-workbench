@@ -307,3 +307,29 @@ def test_reminder_uses_bare_command_in_claude_and_full_path_in_codex(project):
     run("post", project, codex=True, session_id="c1", tool_name="mcp__home-assistant__ha_config_set_automation",
         tool_input={"identifier": "automation.a"})
     assert "/bin/ha-wb mirror automation.a" in run("stop", project, codex=True, session_id="c1")["reason"]
+
+
+# ---------- hook wiring ----------
+
+HOOKS = json.loads((ROOT / "hooks" / "hooks.json").read_text())["hooks"]
+
+
+def matches(event: str, tool: str) -> bool:
+    import re
+    return any(re.search(h.get("matcher", ""), tool) for h in HOOKS[event])
+
+
+@pytest.mark.parametrize("tool", [
+    "mcp__home-assistant__ha_call_service", "mcp__home-assistant__ha_bulk_control",
+    "mcp__home-assistant__ha_manage_backup", "mcp__home-assistant__ha_config_set_script",
+    "mcp__home-assistant__ha_config_set_automation", "mcp__home-assistant__ha_call_write_tool",
+    "mcp__home-assistant__ha_manage_custom_tool", "mcp__plugin_x_home-assistant__ha_call_service",
+    "Edit", "Write", "apply_patch", "Bash",
+])
+def test_pre_hook_is_wired_for_every_guarded_tool(tool):
+    assert matches("PreToolUse", tool)
+
+
+def test_pre_hook_skips_read_tools():
+    assert not matches("PreToolUse", "mcp__home-assistant__ha_get_state")
+    assert not matches("PreToolUse", "mcp__home-assistant__ha_config_get_script")
