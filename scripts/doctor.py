@@ -45,21 +45,26 @@ def main() -> int:
 
     import wbconfig
     try:
-        cfg = wbconfig.load()
-        line("ok", f"config {cfg.root / wbconfig.CONFIG_NAME}")
-    except SystemExit as e:
+        cfg = wbconfig.load(required=False)
+    except SystemExit as e:  # a config that exists but is broken
         line("FAIL", "config", str(e))
         return 1
+    if cfg:
+        line("ok", f"config {cfg.root / wbconfig.CONFIG_NAME}")
+    else:  # not set up yet: still check the connection, the first thing a new user needs
+        line("FAIL", "config", f"No {wbconfig.CONFIG_NAME} found in this directory or above. "
+             "Run `ha-wb init` or the ha-setup skill.")
+    server_name = cfg.server_name if cfg else wbconfig.Config.server_name
 
     from haclient import Client, ToolError, resolve_url
     try:
-        resolve_url(cfg.server_name)
-        line("ok", f"MCP URL for server '{cfg.server_name}' found (not shown)")
+        url = resolve_url(server_name)
+        line("ok", f"MCP URL for server '{server_name}' found (not shown)")
     except SystemExit as e:
         line("FAIL", "MCP URL", str(e))
         return 1
     try:
-        c = Client(timeout=20)
+        c = Client(url, timeout=20)
         names = {t["name"] for t in c.list_tools()}
         line("ok", f"ha-mcp reachable, version {c.server_info.get('version', '?')}, {len(names)} tools")
     except SystemExit as e:
@@ -75,6 +80,14 @@ def main() -> int:
         if tool not in names:
             line("warn", f"{tool} not available", f"enable ha-mcp's file tools for {why}")
 
+    if not cfg:
+        print("\nSome essential checks failed.")
+        return 1
+    if shutil.which("git"):
+        in_git = subprocess.run(["git", "-C", str(cfg.root), "rev-parse", "--is-inside-work-tree"],
+                                capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
+        line("ok" if in_git else "warn", "git repository" + ("" if in_git else " missing"),
+             "" if in_git else "run `git init` here: history and diffs of the mirror are the point")
     for folder, cmd in ((cfg.inventory_path, "inventory"), (cfg.mirror_path, "mirror")):
         meta = folder / "_meta.md"
         if not meta.exists():

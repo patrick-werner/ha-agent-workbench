@@ -205,11 +205,37 @@ def test_notes_log_todo_done(project):
     assert run("done", "nothing like this").returncode != 0
 
 
+def test_first_log_entry_is_separated_from_the_intro(project):
+    (project / "changelog.md").write_text("# Changelog\n\nEvery change, newest first.\n")
+    subprocess.run([sys.executable, str(SCRIPTS / "notes.py"), "--date", "2026-01-10", "log", "First"],
+                   cwd=project, capture_output=True, text=True, check=True)
+    assert "newest first.\n\n## 2026-01-10\n\n- First" in (project / "changelog.md").read_text()
+
+
+# ---------- init ----------
+
+def test_init_suggests_git_init_outside_a_repo(project):
+    (project / ".ha-workbench.toml").unlink()
+    r = subprocess.run([sys.executable, str(SCRIPTS / "init.py")], cwd=project, capture_output=True, text=True,
+                       env={**os.environ, "GIT_CEILING_DIRECTORIES": str(project.parent)})
+    assert (project / ".ha-workbench.toml").exists()
+    assert "next     git init && ha-wb inventory" in r.stdout
+
+
 # ---------- doctor ----------
 
 def test_doctor_reports_ok_and_problems(ha, project):
     _, url = ha
     r = wb(project, url, "doctor.py")
     assert "ha-mcp reachable" in r.stdout
+    assert "git repository missing" in r.stdout
     r = wb(project, "http://127.0.0.1:9/mcp", "doctor.py")
     assert r.returncode == 1 and "FAIL" in r.stdout
+
+
+def test_doctor_checks_connection_before_init(ha, project):
+    _, url = ha
+    (project / ".ha-workbench.toml").unlink()
+    r = wb(project, url, "doctor.py")
+    assert r.returncode == 1
+    assert "FAIL  config" in r.stdout and "ha-mcp reachable" in r.stdout

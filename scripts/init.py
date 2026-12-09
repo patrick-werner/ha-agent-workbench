@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import shutil
+import subprocess
 from pathlib import Path
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
@@ -36,7 +37,9 @@ def main() -> None:
     claude = root / "CLAUDE.md"
     if not a.no_agents_md and (not claude.exists() or "@AGENTS.md" not in claude.read_text()):
         print("hint     for Claude Code, add the line `@AGENTS.md` to CLAUDE.md")
-    print("next     ha-wb inventory && ha-wb mirror")
+    in_git = bool(shutil.which("git")) and subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=root,
+                                                          capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
+    print("next     " + ("" if in_git else "git init && ") + "ha-wb inventory && ha-wb mirror")
 
 
 if __name__ == "__main__":

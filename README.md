@@ -95,6 +95,23 @@ Codex users: open `/hooks` once and trust the plugin's hooks; see [Codex notes](
 no URL and does not work. Under another server name, set `server_name` in `.ha-workbench.toml`, or export
 `HA_MCP_URL`.
 
+### Dashboard screenshots (optional)
+
+`ha-wb screenshot` opens a dashboard in your installed Google Chrome and signs in with a long-lived access
+token. Create one in Home Assistant under your profile, tab *Security*, *Long-lived access tokens*. Then store
+it outside the folder:
+
+```sh
+# macOS keychain (asks for the token)
+security add-generic-password -s ha-workbench-token -a "$USER" -w
+
+# elsewhere: an environment variable, or a file with the line HA_TOKEN=...
+export HA_TOKEN=...            # or HA_TOKEN_FILE (a file), or HA_TOKEN_OP (a 1Password secret reference)
+```
+
+Set `ha_url` in `.ha-workbench.toml` if Home Assistant is not at `http://homeassistant.local:8123`.
+`ha-wb doctor` shows whether the token is found.
+
 ## What you can ask
 
 - *"Why was the hallway light on all night?"* – finds the entity in the inventory, reads its history,

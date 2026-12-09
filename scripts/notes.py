@@ -53,7 +53,7 @@ def log(path: Path, text: str, today: str) -> None:
         lines[i:i] = entry + ([""] if i == len(lines) or lines[i].startswith("## ") else [])
     else:
         i = next((n for n, z in enumerate(lines) if z.startswith("## ")), len(lines))
-        lines[i:i] = [head, "", *entry, ""]
+        lines[i:i] = ([""] if i and lines[i - 1].strip() else []) + [head, "", *entry, ""]
     write(path, lines)
     print(f"{path.name}, {head}: {entry[0][:100]}")
 

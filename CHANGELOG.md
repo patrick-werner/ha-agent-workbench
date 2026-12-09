@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (2026-12-09)
 
+- README: how to connect ha-mcp (server name `home-assistant`, HTTP, keep the URL out of the project) and
+  how to set up the token for dashboard screenshots.
+- `ha-wb doctor` checks the ha-mcp connection even before `ha-wb init`, and warns when the folder is not a
+  git repository.
+- `ha-wb init` suggests `git init` outside a repository.
+- Fixed: the first changelog entry was not separated from the intro by a blank line.
 - `ha-wb dev-sync`: refresh Codex's copy of the plugin after editing a local checkout.
 
 ## 0.2.0 (2026-12-09)
