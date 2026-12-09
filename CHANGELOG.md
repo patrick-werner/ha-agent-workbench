@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `ha-wb trace <automation|script> [--max 10] [--run ID]`: the stored runs, one line each, with the trigger and
+  the condition it stopped at, the actions that ran (choose branches resolved against the config), or the error.
+  `--run` shows one run step by step. Replaces the large trace answers of `ha_get_automation_traces` in the chat.
 - `ha-wb refs`: references to entities that no longer exist (renamed, deleted) or are disabled, from the mirror
   and inventory without MCP. Looks only where an entity id belongs (entity keys, targets, scene entities,
   energy statistics, blueprint inputs, `states('...')` and quoted ids in templates and card JavaScript), so prose

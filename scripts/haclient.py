@@ -12,6 +12,7 @@ Command line, one line per result, much shorter than a chat tool call:
     python3 haclient.py stats sensor.a [sensor.b ...] [--type mean] [--start 7d] [--period day] [--hours 10-14]
     python3 haclient.py history sensor.a [sensor.b ...] [--start 24h] [--end T] [--summary] [--max 200]
     python3 haclient.py why light.a [--start 24h] [--max 100]   changes with their cause (logbook)
+    python3 haclient.py trace automation.a [--max 10] [--run ID]   last runs, one line each; one run in detail
     python3 haclient.py tools                    list the server's tools
 
 The server is configured where the agent has it, so its URL or token never lands in the project.
@@ -467,6 +468,210 @@ class Client:
             lines.insert(0, f"({skipped} older changes left out: shorter --start, --max or --summary)")
         return "\n".join(lines)
 
+    def automation_config(self, eid: str) -> dict:
+        """{"config": ..., "config_hash": ...}; ha-mcp 9.3+ takes entity_id, older versions identifier."""
+        try:
+            return self.call("ha_config_get_automation", entity_id=eid)
+        except ToolError as e:
+            if "unknown parameter" not in str(e).lower() and "entity_id" not in str(e):
+                raise
+            return self.call("ha_config_get_automation", identifier=eid)
+
+    def trace(self, entity: str, max_runs: int = 10, run_id: str | None = None) -> str:
+        """Last runs of an automation or script, one line each: time, trigger, and the condition it stopped at, the
+        actions that ran, or the error. With run_id one run step by step."""
+        eid = entity if entity.startswith(("automation.", "script.")) else f"automation.{entity}"
+        try:
+            cfg = (self.automation_config(eid) if eid.startswith("automation.") else
+                   self.call("ha_config_get_script", script_id=eid)).get("config") or {}
+        except ToolError:
+            cfg = {}  # deleted since, or defined in YAML: describe steps by their path
+        if run_id:
+            return trace_detail(self._trace(eid, run_id), cfg)
+        r = self.call("ha_get_automation_traces", automation_id=eid, limit=max(1, min(max_runs, 50)))
+        runs = r.get("traces") or []
+        if not runs:
+            return f"(no stored runs of {eid}; Home Assistant keeps only the last few)"
+        lines = [trace_line(self._trace(eid, t["run_id"]), cfg) for t in reversed(runs)]
+        more = (r.get("total_available") or 0) - len(runs)
+        return "\n".join(([f"({more} older runs left out: --max)"] if more > 0 else []) + lines)
+
+    def _trace(self, eid: str, run_id: str) -> dict:
+        return self.call("ha_get_automation_traces", automation_id=eid, run_id=run_id,
+                         sections="trigger,conditions,actions,error")
+
+
+# ---------- traces ----------
+
+CONTAINERS = ("choose", "if", "repeat", "parallel", "sequence", "then", "else", "default")
+
+
+def resolve(cfg, path: str):
+    """The config node a trace path like action/0/choose/1/sequence/0 points to, or None."""
+    node = cfg
+    for tok in path.split("/"):
+        if isinstance(node, list) and tok.isdigit() and int(tok) < len(node):
+            node = node[int(tok)]
+        elif isinstance(node, dict) and (tok in node or tok + "s" in node):
+            node = node[tok] if tok in node else node[tok + "s"]
+        else:
+            return None
+    return node
+
+
+def short(v, n: int = 40) -> str:
+    s = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+    s = " ".join(s.split())
+    return s if len(s) <= n else s[:n - 1] + "…"
+
+
+def entities_of(node: dict) -> str:
+    ids: list[str] = []
+    for v in (node.get("entity_id"), (node.get("target") or {}).get("entity_id") if isinstance(node.get("target"), dict) else None,
+              (node.get("data") or {}).get("entity_id") if isinstance(node.get("data"), dict) else None):
+        ids += [v] if isinstance(v, str) else [x for x in v or [] if isinstance(x, str)]
+    return ", ".join(ids[:2]) + (f" +{len(ids) - 2}" if len(ids) > 2 else "")
+
+
+def describe_condition(c) -> str:
+    if isinstance(c, str):
+        return f"template {short(c)}"
+    if not isinstance(c, dict):
+        return "?"
+    if c.get("alias"):
+        return str(c["alias"])
+    kind = c.get("condition") or ("state" if "state" in c else "?")
+    parts = [str(kind)]
+    if kind == "template":
+        parts.append(short(c.get("value_template", "")))
+    elif kind in ("and", "or", "not"):
+        parts.append(f"({len(c.get('conditions') or [])} conditions)")
+    elif kind == "time":
+        parts += [f"{k} {c[k]}" for k in ("after", "before", "weekday") if c.get(k)]
+    elif kind == "trigger":
+        parts.append(f"id {c.get('id')}")
+    else:
+        ents = entities_of(c)
+        if ents:
+            parts.append(ents)
+        if "state" in c:
+            parts.append(f"= {short(c['state'], 20)}")
+        if c.get("attribute"):
+            parts.append(f"[{c['attribute']}]")
+        if "above" in c:
+            parts.append(f"> {c['above']}")
+        if "below" in c:
+            parts.append(f"< {c['below']}")
+    return " ".join(parts)
+
+
+def describe_step(node) -> str:
+    if not isinstance(node, dict):
+        return "?"
+    if node.get("alias"):
+        return str(node["alias"])
+    svc = node.get("action") or node.get("service")
+    if isinstance(svc, str):
+        ents = entities_of(node)
+        return short(svc, 50) + (f" {ents}" if ents else "")
+    if "delay" in node:
+        d = node["delay"]
+        if isinstance(d, dict) and all(isinstance(v, (int, float)) for v in d.values()):
+            secs = (d.get("days", 0) * 86400 + d.get("hours", 0) * 3600 + d.get("minutes", 0) * 60 + d.get("seconds", 0)
+                    + d.get("milliseconds", 0) / 1000)
+            return f"delay {duration(secs) if secs >= 1 else f'{secs:g}s'}"
+        return f"delay {d if isinstance(d, (str, int, float)) else short(d, 30)}"
+    for key, word in (("wait_template", "wait for template"), ("wait_for_trigger", "wait for trigger"),
+                      ("stop", "stop"), ("event", "event"), ("scene", "scene")):
+        if key in node:
+            return word + ("" if key.startswith("wait") else f" {short(node[key], 40)}")
+    if "condition" in node:
+        return "condition " + describe_condition(node)
+    if "variables" in node:
+        return "set variables"
+    if "sequence" in node and "conditions" in node:
+        return "option"
+    for key in CONTAINERS:
+        if key in node:
+            return key
+    return short(node, 40)
+
+
+def trace_time(d: dict) -> tuple[str, str]:
+    ts = d.get("timestamp") or {}
+    start = dt.datetime.fromisoformat(ts["start"]).astimezone() if ts.get("start") else None
+    end = dt.datetime.fromisoformat(ts["finish"]).astimezone() if ts.get("finish") else None
+    secs = (end - start).total_seconds() if start and end else 0
+    return (start.strftime("%Y-%m-%d %H:%M:%S") if start else "?"), (f" ({duration(secs)})" if secs >= 1 else "")
+
+
+def step_error(d: dict) -> str:
+    if d.get("error"):
+        return short(d["error"], 120)
+    for s in d.get("action_trace") or []:
+        if isinstance(s, dict) and (s.get("error") or (s.get("result") or {}).get("error")):
+            return short(s.get("error") or s["result"]["error"], 120)
+    return ""
+
+
+def trace_line(d: dict, cfg: dict) -> str:
+    """time  trigger  ->  outcome"""
+    when, took = trace_time(d)
+    trig = d.get("trigger")
+    trig = trig.get("description") if isinstance(trig, dict) else trig
+    execution = d.get("script_execution") or d.get("state") or "?"
+    if execution == "failed_conditions":
+        idx = next((int(c["path"].split("/")[1]) for c in d.get("condition_results") or []
+                    if re.fullmatch(r"conditions?/\d+", c.get("path", "")) and not c.get("result")), None)
+        conds = cfg.get("conditions", cfg.get("condition"))
+        conds = conds if isinstance(conds, list) else [conds] if conds else []
+        what = (f"condition {idx + 1}: {describe_condition(conds[idx])}" if idx is not None and idx < len(conds)
+                else f"condition {idx + 1}" if idx is not None else "a condition")
+        outcome = f"stopped at {what}"
+    else:
+        ran = []
+        for s in d.get("action_trace") or []:
+            node = resolve(cfg, s.get("path", ""))
+            if isinstance(node, dict) and not any(k in node for k in CONTAINERS) and "variables" not in node:
+                if "condition" in node and not (s.get("result") or {}).get("result", True):
+                    ran.append("stopped at " + describe_step(node))
+                elif "condition" not in node:
+                    ran.append(describe_step(node))
+            elif node is None and re.fullmatch(r"(action|sequence)/\d+", s.get("path", "")):
+                ran.append(s["path"])
+        outcome = ("ran " + "; ".join(ran[:5]) + (f"; +{len(ran) - 5} more" if len(ran) > 5 else "")) if ran else "ran nothing"
+        if execution != "finished":
+            outcome = f"{execution}: {outcome}"
+        err = step_error(d)
+        if err:
+            outcome += f"  ERROR {err}"
+    return f"{when}  {trig or '?'}  ->  {outcome}{took}"
+
+
+def trace_detail(d: dict, cfg: dict) -> str:
+    when, took = trace_time(d)
+    trig = d.get("trigger") if isinstance(d.get("trigger"), dict) else {"description": d.get("trigger")}
+    lines = [f"run {d.get('run_id')}  {when}{took}  {d.get('script_execution') or d.get('state')}",
+             f"trigger  {trig.get('description') or '?'}"
+             + (f"  ({trig.get('from_state')} -> {trig.get('to_state')})" if trig.get("to_state") is not None else "")]
+    conds = [c for c in d.get("condition_results") or [] if re.fullmatch(r"conditions?/\d+", c.get("path", ""))]
+    steps = d.get("action_trace") or []
+    width = max([len(x.get("path", "")) for x in conds + steps] or [0]) + 2
+    for c in conds:
+        path = c.get("path", "")
+        lines.append(f"  {path:<{width}}{describe_condition(resolve(cfg, path))}  -> {c.get('result')}")
+    for s in steps:
+        path, node = s.get("path", ""), resolve(cfg, s.get("path", ""))
+        res = {k: v for k, v in (s.get("result") or {}).items() if k not in ("timestamp", "params")}
+        if isinstance(node, dict) and isinstance(res.get("choice"), int):
+            res["choice"] = f"option {res['choice'] + 1}"
+        label = describe_step(node) if isinstance(node, dict) else describe_condition(node) if node is not None else ""
+        lines.append(f"  {path:<{width}}{label}" + (f"  -> {short(res, 60)}" if res else ""))
+    err = step_error(d)
+    if err:
+        lines.append(f"ERROR {err}")
+    return "\n".join(lines)
+
 
 def since(value: str, now: dt.datetime) -> dt.datetime:
     """'30m' or '30min', '12h', '2d', '1w' before now, or an ISO time (local time if it has no offset).
@@ -584,6 +789,10 @@ def main() -> None:
     w.add_argument("--end", help="ISO time, default now")
     w.add_argument("--max", type=int, default=100, help="at most this many lines, the newest (default 100)")
     st.add_argument("--csv", help="write the table to this CSV file instead")
+    tr = sub.add_parser("trace", help="last runs of an automation or script, one line each")
+    tr.add_argument("entity", help="automation.<id> or script.<id>")
+    tr.add_argument("--max", type=int, default=10, help="at most this many runs, the newest (default 10, HA keeps 5)")
+    tr.add_argument("--run", help="this run step by step (run id from ha_get_automation_traces)")
     sub.add_parser("tools", help="list tool names")
     a = ap.parse_args()
     hours = hour_set(a.hours) if getattr(a, "hours", None) else None
@@ -603,6 +812,8 @@ def main() -> None:
         print(c.history(a.entity, a.start, a.end, a.summary, a.max) or "(no changes)")
     elif a.cmd == "why":
         print(c.why(a.entity, a.start, a.end, a.max))
+    elif a.cmd == "trace":
+        print(c.trace(a.entity, a.max, a.run))
     else:
         print("\n".join(sorted(t["name"] for t in c.list_tools())))
 

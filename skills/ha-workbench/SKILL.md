@@ -29,6 +29,9 @@ If something does not work (no connection, missing tools, hooks silent), run `ha
   As a chat tool call: `ha_get_state` with a list and `fields=["state"]`.
 - Statistics: `ha-wb stats <entity>... [--type mean|min|max|change] [--start 7d] [--period hour|day] [--hours 10-14]`.
   Several entities give one table, a column each. Counters (`total_increasing`) need `--type change`.
+- Why an automation or script did (not) do its job: `ha-wb trace <automation|script> [--max 10]`, one line per
+  stored run: trigger, the condition it stopped at, the actions that ran, errors. `--run <id>` shows one run
+  step by step. Use it instead of `ha_get_automation_traces`, whose answers are large.
 - Why an entity changed: `ha-wb why <entity>... [--start 24h]`, each change with its cause from the logbook
   (automation and trigger, user, other entity; none means the device, its integration or a remote). Numeric
   sensors are not in the logbook: use `history`.

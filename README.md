@@ -172,6 +172,8 @@ Set `ha_url` in `.ha-workbench.toml` if Home Assistant is not at `http://homeass
   into the mirror, logs the reason.
 - *"Why did the blind close at two in the afternoon?"* – `ha-wb why cover.x`: every change with its cause, the
   automation and its trigger, a user, or the remote; then `ha-wb who cover.x` for every automation that sets it.
+- *"Why didn't the awning retract when it started to rain?"* – `ha-wb trace automation.x`: one line per run, with
+  the condition it stopped at or the actions that ran.
 - *"Why did the heat pump run all night?"* – finds the entities in the inventory, reads their history as one line
   per change, checks which automations in the mirror touch them.
 - *"Compare the two solar strings between 10 and 14 o'clock for the last two weeks."* – one table from
@@ -260,6 +262,7 @@ pull it after changes (each session start reports when HA and the mirror differ)
 | `ha-wb history sensor.a [sensor.b …] [--start 24h] [--summary] [--max 200]` | state changes, one line each; `--summary`: changes and time per state; `--csv file` |
 | `ha-wb mirror [--check] [kind \| automation.<id>]` | pull into the mirror, or report drift |
 | `ha-wb inventory` | regenerate the inventory |
+| `ha-wb trace automation.a [--max 10] [--run ID]` | last runs of an automation or script, one line each: trigger, the condition it stopped at, the actions that ran, errors; `--run` shows one run step by step |
 | `ha-wb why cover.a [--start 24h]` | state changes with their cause from the logbook: automation and trigger, user, other entity, or none (the device itself) |
 | `ha-wb who cover.a ['light.*' …] [--conflicts]` | who triggers on, reads, sets, runs or shows it; entities set by more than one automation. From the mirror, no MCP call |
 | `ha-wb timeline` | time and sun triggers of all automations in order of the day. From the mirror |

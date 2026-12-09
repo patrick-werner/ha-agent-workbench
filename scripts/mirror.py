@@ -80,13 +80,7 @@ def entity_ids(c: Client, domain: str) -> list[str]:
 # Every puller returns {relative path: file content}
 
 def get_automation(c: Client, eid: str) -> dict:
-    """ha-mcp 9.3+ takes entity_id, older versions identifier."""
-    try:
-        return c.call("ha_config_get_automation", entity_id=eid)
-    except ToolError as e:
-        if "unknown parameter" not in str(e).lower() and "entity_id" not in str(e):
-            raise
-        return c.call("ha_config_get_automation", identifier=eid)
+    return c.automation_config(eid)
 
 
 def not_found(e: Exception) -> bool:

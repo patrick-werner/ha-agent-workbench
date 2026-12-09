@@ -9,7 +9,8 @@ helpers {type: [items]}, entities [{entity_id, ...}], areas [...], devices [...]
 fail {tool: "error text"}  (that tool answers with isError), empty [domain...] (ha_search returns nothing),
 statistics {entity: [{start: ms, mean: ...}]}, logbook [{entity_id, state, when, context_...}], history {entity: [{state, last_changed}]}, summaries {entity: {...}},
 energy {energy_sources: [...], ...}, resources [{id, url, type, _content?}], zones [{...}],
-hide [tool...] (left out of tools/list, like an older ha-mcp).
+hide [tool...] (left out of tools/list, like an older ha-mcp),
+traces {entity_id: [{run_id, timestamp, state, execution, trigger, detail: {...}}]} newest first.
 """
 
 import hashlib
@@ -25,7 +26,7 @@ TOOLS = ["ha_search", "ha_config_get_automation", "ha_config_get_script", "ha_co
          "ha_config_get_dashboard", "ha_config_list_helpers", "ha_get_integration", "ha_get_overview",
          "ha_list_floors_areas", "ha_get_entity", "ha_get_device", "ha_call_service", "ha_config_get_label",
          "ha_get_app", "ha_get_state", "ha_get_history", "ha_manage_energy_prefs", "ha_config_list_dashboard_resources",
-         "ha_get_zone"]
+         "ha_get_zone", "ha_get_automation_traces"]
 
 
 def chash(cfg) -> str:
@@ -113,6 +114,17 @@ def tool(name: str, a: dict, d: dict):
                 "resource_mode": "storage"}, None
     if name == "ha_get_zone":
         return {"success": True, "zones": d.get("zones", []), "count": len(d.get("zones", []))}, None
+    if name == "ha_get_automation_traces":
+        runs = d.get("traces", {}).get(a["automation_id"], [])
+        if a.get("run_id"):
+            run = next((t for t in runs if t["run_id"] == a["run_id"]), None)
+            if not run:
+                return None, "Trace not found"
+            return {"run_id": run["run_id"], "timestamp": run["timestamp"], "state": run["state"],
+                    "script_execution": run["execution"], **run.get("detail", {})}, None
+        lim = a.get("limit") or 10
+        return {"traces": [{k: t[k] for k in ("run_id", "timestamp", "state", "execution")} | {"trigger": t["detail"].get("trigger", {}).get("description")}
+                           for t in runs[:lim]], "total_available": len(runs), "has_more": len(runs) > lim}, None
     if name == "ha_get_state":
         return {"data": {"states": {e: d.get("states", {}).get(e, {}) for e in a["entity_id"]}}}, None
     return {}, None

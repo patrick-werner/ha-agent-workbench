@@ -560,6 +560,67 @@ def test_why_names_the_cause(ha, project):
     assert "not in the logbook" in wb(project, url, "haclient.py", "why", "sensor.power", "--start", "2026-01-01").stdout
 
 
+DOOR_ALERT = {
+    "alias": "Door alert", "triggers": [{"trigger": "state", "entity_id": "binary_sensor.door", "id": "open"}],
+    "conditions": [{"condition": "state", "entity_id": "input_boolean.guests", "state": "off"}],
+    "actions": [{"choose": [{"conditions": [{"condition": "trigger", "id": "open"}],
+                             "sequence": [{"delay": {"seconds": 30}},
+                                          {"action": "notify.mobile_app_phone", "data": {"message": "Door open"}}]}]},
+                {"action": "light.turn_on", "target": {"entity_id": "light.kitchen_counter"}}]}
+
+
+def run(run_id, start, end, execution, **detail):
+    trig = {"description": "state of binary_sensor.door", "from_state": "off", "to_state": "on"}
+    return {"run_id": run_id, "timestamp": {"start": start, "finish": end}, "state": "stopped", "execution": execution,
+            "detail": {"trigger": trig, **detail}}
+
+
+CHOOSE = [{"path": "action/0", "result": {"choice": 0}}, {"path": "action/0/choose/0", "result": {"result": True}},
+          {"path": "action/0/choose/0/conditions/0", "result": {"result": True}},
+          {"path": "action/0/choose/0/sequence/0", "result": {"delay": 30.0, "done": True}}]
+
+
+def test_trace_one_line_per_run_and_one_run_in_detail(ha, project, monkeypatch):
+    monkeypatch.setenv("TZ", "UTC")
+    data, url = ha
+    autos = json.loads(data.read_text())["automations"]
+    autos["door_alert"] = DOOR_ALERT
+    scripts = {"close_garage": {"sequence": [{"action": "cover.close_cover", "target": {"entity_id": "cover.garage_door"}}]}}
+    update(data, automations=autos, scripts=scripts, traces={
+        "automation.door_alert": [  # newest first, as ha-mcp lists them
+            run("r3", "2026-01-10T08:00:00+00:00", "2026-01-10T08:00:30+00:00", "error",
+                action_trace=CHOOSE + [{"path": "action/0/choose/0/sequence/1",
+                                        "error": "Action notify.mobile_app_phone not found"}]),
+            run("r2", "2026-01-10T07:00:00+00:00", "2026-01-10T07:00:00.1+00:00", "failed_conditions",
+                condition_results=[{"path": "condition/0", "result": False},
+                                   {"path": "condition/0/entity_id/0", "result": False}]),
+            run("r1", "2026-01-10T06:00:00+00:00", "2026-01-10T06:00:31+00:00", "finished",
+                condition_results=[{"path": "condition/0", "result": True}],
+                action_trace=CHOOSE + [{"path": "action/0/choose/0/sequence/1", "result": {}},
+                                       {"path": "action/1", "result": {}}])],
+        "script.close_garage": [run("s1", "2026-01-10T09:00:00+00:00", "2026-01-10T09:00:00+00:00", "finished",
+                                    action_trace=[{"path": "sequence/0", "result": {}}])]})
+    r = wb(project, url, "haclient.py", "trace", "automation.door_alert")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == [
+        "2026-01-10 06:00:00  state of binary_sensor.door  ->  ran delay 30s; notify.mobile_app_phone; "
+        "light.turn_on light.kitchen_counter (31s)",
+        "2026-01-10 07:00:00  state of binary_sensor.door  ->  stopped at condition 1: state input_boolean.guests = off",
+        "2026-01-10 08:00:00  state of binary_sensor.door  ->  error: ran delay 30s; notify.mobile_app_phone  "
+        "ERROR Action notify.mobile_app_phone not found (30s)"]
+    r = wb(project, url, "haclient.py", "trace", "door_alert", "--max", "1")
+    assert r.stdout.splitlines()[0] == "(2 older runs left out: --max)" and "08:00:00" in r.stdout
+    r = wb(project, url, "haclient.py", "trace", "automation.door_alert", "--run", "r1")
+    assert "run r1  2026-01-10 06:00:00 (31s)  finished" in r.stdout
+    assert "trigger  state of binary_sensor.door  (off -> on)" in r.stdout
+    assert "condition/0" in r.stdout and "state input_boolean.guests = off  -> True" in r.stdout
+    assert "choose  -> {\"choice\": \"option 1\"}" in r.stdout and "condition trigger id open" in r.stdout
+    r = wb(project, url, "haclient.py", "trace", "script.close_garage")
+    assert r.stdout.strip() == "2026-01-10 09:00:00  state of binary_sensor.door  ->  ran cover.close_cover cover.garage_door"
+    r = wb(project, url, "haclient.py", "trace", "automation.morning")
+    assert "no stored runs of automation.morning" in r.stdout
+
+
 def test_relative_times_match_history_and_stats():
     """Regression: `why --start 40m` crashed, only `40min` was accepted, while history and stats take `40m`."""
     sys.path.insert(0, str(SCRIPTS))
