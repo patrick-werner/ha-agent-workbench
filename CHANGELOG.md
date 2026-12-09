@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-09)
 
 - `ha-wb logs [--since 24h] [--errors]`: HA's errors and warnings (system log) grouped by integration, with
   counts and the last and first time, one line per distinct message plus the last line of its traceback.
@@ -23,6 +23,8 @@
 - Guard: changing energy preferences, dashboard resources or zones asks for `ha-wb mirror energy`, `resources` or
   `zones` (only for mirrored kinds; zones also for the inventory). Before, resources asked for the dashboards and
   energy for nothing. `mode: get` and `dry_run` calls count as read-only.
+- `ha-wb screenshot --help` lists every token source (variable, file, macOS keychain, 1Password) and the Chromium
+  fallback without Chrome; the README keeps only the common setup.
 
 ## 0.4.0 (2026-12-09)
 
