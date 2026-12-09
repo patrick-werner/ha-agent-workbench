@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-09)
 
 - `ha-wb restore <dashboard url_path> [--list] [--at ...]`: earlier versions of a dashboard from the mirror's git
   history. The diff is shown; the old config goes to a file (`~/.cache/ha-workbench/restore/`), written back with
