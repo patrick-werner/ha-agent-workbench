@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `ha-wb health [--hours 6] [--battery 20]`: what is broken right now, from all states in one call. Devices whose
+  every entity is down, devices partly unavailable (largest share first, the first 8, `--all` for every one),
+  entities without a device, device batteries below the threshold (diagnostic battery entities, so a home
+  battery's charge does not count), automations turned off or unavailable. "unknown" counts only where it is not
+  normal (not for buttons, events, notify ...); times since the last HA start say so. Thresholds `health_hours`
+  and `health_battery` in `.ha-workbench.toml`.
 - `ha-wb dashboard push <url_path> <file> [--dry] [--force] [--screenshot]`: one safe way to write a dashboard.
   It stops if the dashboard was changed in the HA UI since the last mirror pull, shows the diff against the
   mirror (`--dry` writes nothing, `--check-templates` evaluates the templates), writes with the config hash and

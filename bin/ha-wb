@@ -17,7 +17,7 @@ need_uv() {
 cmd="${1:-help}"
 [ $# -gt 0 ] && shift
 case "$cmd" in
-  state|stats|history|why|trace|logs|tools) exec python3 "$scripts/haclient.py" "$cmd" "$@" ;;
+  state|stats|history|why|trace|logs|health|tools) exec python3 "$scripts/haclient.py" "$cmd" "$@" ;;
   mirror)            need_uv mirror; exec uv run --quiet --script "$scripts/mirror.py" "$@" ;;
   inventory)         exec python3 "$scripts/inventory.py" "$@" ;;
   changes)           exec python3 "$scripts/changes.py" "$@" ;;
@@ -41,6 +41,8 @@ ha-wb <command> [args]
   history ENTITY... [--start 24h] [--summary] [--max 200]
                                           state changes, one line each; --summary:
                                           changes and time per state
+  health [--hours 6] [--battery 20]       devices offline, entities down, low batteries,
+                                          automations off or broken
   logs [--since 24h] [--errors]           errors and warnings grouped by integration, with
                                           counts and the last and first time
   tools                                   tool names of the ha-mcp server

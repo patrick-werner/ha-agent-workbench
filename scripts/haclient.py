@@ -14,6 +14,7 @@ Command line, one line per result, much shorter than a chat tool call:
     python3 haclient.py why light.a [--start 24h] [--max 100]   changes with their cause (logbook)
     python3 haclient.py trace automation.a [--max 10] [--run ID]   last runs, one line each; one run in detail
     python3 haclient.py logs [--since 24h] [--errors]   errors and warnings grouped by integration, with counts
+    python3 haclient.py health [--hours 6] [--battery 20] [--unknown]   what is broken right now
     python3 haclient.py tools                    list the server's tools
 
 The server is configured where the agent has it, so its URL or token never lands in the project.
@@ -542,6 +543,111 @@ class Client:
         lines.append("(system log: the last distinct errors and warnings since HA started)")
         return "\n".join(lines)
 
+    def health(self, hours: float | None = None, battery: int | None = None, show_unknown: bool = False,
+               show_all: bool = False) -> str:
+        """What is broken right now, from all states at once: devices offline, entities unavailable for longer than
+        `hours`, batteries below `battery` percent, automations turned off or unavailable (a broken config)."""
+        cfg = wbconfig.load(required=False)
+        hours = hours if hours is not None else (cfg.health_hours if cfg else 6)
+        battery = battery if battery is not None else (cfg.health_battery if cfg else 20)
+        r = self.call("ha_call_service", ws_command="get_states", data={})
+        r = r.get("data", r) if isinstance(r, dict) else r
+        states = [s for s in (r.get("result", r) if isinstance(r, dict) else r) or [] if isinstance(s, dict)]
+        inv: dict[str, dict] = {}
+        tsv = cfg.inventory_path / "entities.tsv" if cfg else None
+        if tsv and tsv.exists():
+            import csv
+            with tsv.open(newline="") as f:
+                inv = {row["entity_id"]: row for row in csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE)}
+        now = dt.datetime.now(dt.timezone.utc)
+
+        def age(s: dict) -> float:
+            try:
+                return (now - dt.datetime.fromisoformat(s["last_changed"])).total_seconds() / 3600
+            except (KeyError, ValueError):
+                return 0
+
+        started = max((age(s) for s in states), default=0)  # every state changed at the latest when HA started
+
+        def when(s: dict) -> str:
+            a = age(s)
+            return f"since HA started ({duration(started * 3600)} ago)" if started - a < 0.05 else duration(a * 3600)
+
+        def down(s: dict) -> bool:
+            dom = s["entity_id"].split(".", 1)[0]
+            return s.get("state") == "unavailable" or (s.get("state") == "unknown" and dom not in UNKNOWN_IS_NORMAL)
+
+        by_device: dict[str, list[dict]] = {}
+        for s in states:
+            dev = (inv.get(s["entity_id"]) or {}).get("device") or ""
+            by_device.setdefault(dev, []).append(s)
+        lines: list[str] = []
+        offline, partly, loose = [], [], []
+        for dev, ents in sorted(by_device.items()):
+            bad = [s for s in ents if down(s) and age(s) >= hours]
+            if not bad:
+                continue
+            row = inv.get(bad[0]["entity_id"]) or {}
+            where = ", ".join(x for x in (row.get("platform"), row.get("area_id")) if x)
+            oldest = max(bad, key=age)
+            if not dev:
+                loose += bad
+            elif all(down(s) for s in ents) and any(s.get("state") == "unavailable" for s in ents):
+                offline.append(f"  {dev}" + (f" ({where})" if where else "") + f": {len(ents)} entit{'y' if len(ents) == 1 else 'ies'}, {when(oldest)}")
+            else:
+                # on a device that is otherwise up, "unknown" mostly means no data yet: count only unavailable
+                bad = [s for s in bad if s.get("state") == "unavailable"]
+                if not bad:
+                    continue
+                ids = ", ".join(s["entity_id"] for s in bad[:3]) + (f" +{len(bad) - 3}" if len(bad) > 3 else "")
+                partly.append((len(bad) / len(ents), f"  {dev}" + (f" ({where})" if where else "")
+                               + f": {len(bad)} of {len(ents)} unavailable, {ids}"))
+        if offline:
+            lines += ["Devices offline (every entity down):"] + offline
+        if partly:
+            partly.sort(key=lambda x: -x[0])  # most of the device gone first
+            shown = partly if show_all else partly[:PARTLY_SHOWN]
+            lines += [f"Devices partly unavailable ({hours:g} h or longer, largest share first):"] + [x[1] for x in shown]
+            if len(partly) > len(shown):
+                lines.append(f"  +{len(partly) - len(shown)} more devices with a few unavailable entities (--all)")
+        if loose:
+            lines += [f"Entities without a device, down {hours:g} h or longer:"]
+            lines += [f"  {s['entity_id']}  {s['state']}, {when(s)}" for s in sorted(loose, key=lambda s: s["entity_id"])]
+        low = []
+        for s in states:
+            if s.get("attributes", {}).get("device_class") != "battery" or down(s):
+                continue
+            if inv and "diagnostic" not in ((inv.get(s["entity_id"]) or {}).get("flags") or "").split(","):
+                continue  # a device's own battery is diagnostic; a home battery's charge or a forecast is not
+            dom = s["entity_id"].split(".", 1)[0]
+            if dom == "binary_sensor" and s.get("state") == "on":
+                low.append(f"  {s['entity_id']}  low")
+            elif dom == "sensor":
+                try:
+                    if float(s["state"]) < battery:
+                        low.append(f"  {s['entity_id']}  {float(s['state']):g} %")
+                except (TypeError, ValueError):
+                    pass
+        if low:
+            lines += [f"Batteries below {battery} %:"] + sorted(low)
+        autos = [s for s in states if s["entity_id"].startswith("automation.") and s.get("state") in ("off", "unavailable")]
+        if autos:
+            lines += ["Automations not running:"]
+            lines += [f"  {s['entity_id']}  " + ("unavailable: its config is broken, see ha-wb logs" if s["state"] == "unavailable"
+                                                  else f"turned off, {when(s)}")
+                      + (f"  ({s['attributes']['friendly_name']})" if s.get("attributes", {}).get("friendly_name") else "")
+                      for s in sorted(autos, key=lambda s: s["entity_id"])]
+        if show_unknown:
+            unk = [s for s in states if s.get("state") == "unknown" and s["entity_id"].split(".", 1)[0] in UNKNOWN_IS_NORMAL]
+            if unk:
+                lines += ["Unknown, often normal (buttons, events, notify ...):"]
+                lines += [f"  {s['entity_id']}" for s in sorted(unk, key=lambda s: s["entity_id"])]
+        if not lines:
+            return f"Nothing down for {hours:g} h or longer, no battery below {battery} %, every automation on."
+        if not inv:
+            lines.append("(no inventory: run `ha-wb inventory` to group entities by device)")
+        return "\n".join(lines)
+
     def _trace(self, eid: str, run_id: str) -> dict:
         return self.call("ha_get_automation_traces", automation_id=eid, run_id=run_id,
                          sections="trigger,conditions,actions,error")
@@ -580,6 +686,12 @@ def publish_dashboard(url_path: str, config: dict, title: str | None = None, ico
         return subprocess.run(cmd).returncode
     finally:
         Path(f.name).unlink(missing_ok=True)
+
+
+PARTLY_SHOWN = 8
+# Domains whose state is "unknown" until something happens: not a sign of trouble.
+UNKNOWN_IS_NORMAL = {"button", "input_button", "event", "notify", "tts", "stt", "scene", "conversation", "image",
+                     "wake_word", "assist_satellite", "ai_task", "update", "device_tracker"}
 
 
 # ---------- traces ----------
@@ -913,9 +1025,14 @@ def main() -> None:
     lg = sub.add_parser("logs", help="errors and warnings grouped by integration, with counts")
     lg.add_argument("--since", help="only entries that occurred since: 30m, 6h, 2d or an ISO time")
     lg.add_argument("--errors", action="store_true", help="only errors, no warnings")
+    hl = sub.add_parser("health", help="devices offline, entities down, low batteries, automations not running")
+    hl.add_argument("--hours", type=float, help="down for at least this long (default health_hours, 6)")
+    hl.add_argument("--battery", type=int, help="battery threshold in percent (default health_battery, 20)")
+    hl.add_argument("--unknown", action="store_true", help="also list entities whose 'unknown' is usually normal")
+    hl.add_argument("--all", action="store_true", help="every partly unavailable device, not only the first 8")
     sub.add_parser("tools", help="list tool names")
     a = ap.parse_args()
-    hours = hour_set(a.hours) if getattr(a, "hours", None) else None
+    hours = hour_set(a.hours) if a.cmd == "stats" and a.hours else None
     c = Client()
     if a.cmd == "state":
         print(c.state(*a.entity, attrs=a.attrs.split(",") if a.attrs else None))
@@ -932,6 +1049,8 @@ def main() -> None:
         print(c.history(a.entity, a.start, a.end, a.summary, a.max) or "(no changes)")
     elif a.cmd == "why":
         print(c.why(a.entity, a.start, a.end, a.max))
+    elif a.cmd == "health":
+        print(c.health(a.hours, a.battery, a.unknown, a.all))
     elif a.cmd == "logs":
         print(c.logs(a.since, a.errors))
     elif a.cmd == "trace":

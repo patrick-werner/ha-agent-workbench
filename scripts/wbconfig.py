@@ -49,6 +49,9 @@ class Config:
     ha_url: str | None = None
     screenshot_dir: str | None = None
     token_keychain_service: str = "ha-workbench-token"
+    # ha-wb health
+    health_hours: float = 6
+    health_battery: int = 20
 
     @property
     def mirror_path(self) -> Path:

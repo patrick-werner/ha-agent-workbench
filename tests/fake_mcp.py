@@ -14,6 +14,7 @@ traces {entity_id: [{run_id, timestamp, state, execution, trigger, detail: {...}
 system_log [{name, message, level, source, timestamp, exception, count, first_occurred}].
 ha_config_set_dashboard writes into dashboards (and dashboard_meta) of data.json; a config_hash that does not
 match the stored config answers RESOURCE_LOCKED. ha_eval_template fails for templates containing "broken".
+all_states [{entity_id, state, attributes, last_changed}] answers ws_command get_states.
 """
 
 import hashlib
@@ -84,6 +85,8 @@ def tool(name: str, a: dict, d: dict):
         return {"devices": d.get("devices", []), "has_more": False}, None
     if name == "ha_call_service" and a.get("ws_command") == "logbook/get_events":
         return {"result": [x for x in d.get("logbook", []) if x.get("entity_id") in a["data"]["entity_ids"]]}, None
+    if name == "ha_call_service" and a.get("ws_command") == "get_states":
+        return {"result": d.get("all_states", [])}, None
     if name == "ha_call_service" and a.get("ws_command") == "config/entity_registry/list":
         return {"result": d.get("registry", [])}, None
     if name == "ha_config_get_label":

@@ -34,6 +34,9 @@ If something does not work (no connection, missing tools, hooks silent), run `ha
 - Why an automation or script did (not) do its job: `ha-wb trace <automation|script> [--max 10]`, one line per
   stored run: trigger, the condition it stopped at, the actions that ran, errors. `--run <id>` shows one run
   step by step. Use it instead of `ha_get_automation_traces`, whose answers are large.
+- What is broken right now: `ha-wb health [--hours 6] [--battery 20]`, from all states in one call: devices with
+  every entity down, devices partly unavailable (largest share first), low device batteries, automations turned
+  off or unavailable (a broken config). Start here when the user asks what is wrong, then `ha-wb logs`.
 - What is failing: `ha-wb logs [--since 24h] [--errors]`, HA's errors and warnings grouped by integration with
   counts and times, one line per distinct message. Use it before `ha_get_logs`; read one entry in full with
   `ha_get_logs(source="system", search=..., compact=False, limit=1)` only when the line is not enough.

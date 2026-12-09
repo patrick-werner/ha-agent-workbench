@@ -26,6 +26,10 @@
 # yaml_dirs = ["packages/", "custom_templates/", "themes/", "dashboards/", "blueprints/"]
 # yaml_skip_prefixes = ["blueprints/automation/homeassistant/", "blueprints/script/homeassistant/", "blueprints/template/homeassistant/"]
 
+# ha-wb health: entities unavailable for longer than this count, batteries below this percentage
+# health_hours = 6
+# health_battery = 20
+
 # Guard hooks
 # protect_generated = true      # deny hand edits in mirror_dir and inventory_dir
 # journal_required = true       # remind to log every change made in HA

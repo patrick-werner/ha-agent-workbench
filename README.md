@@ -159,6 +159,8 @@ sources (a file, 1Password) and the browser without Chrome; `ha-wb doctor` shows
   into the mirror, logs the reason.
 - *"Why did the blind close at two in the afternoon?"* – `ha-wb why cover.x`: every change with its cause, the
   automation and its trigger, a user, or the remote; then `ha-wb who cover.x` for every automation that sets it.
+- *"Is anything broken?"* – `ha-wb health`: devices offline, low batteries, automations that are off, in a few
+  lines; then `ha-wb logs` for the errors behind them.
 - *"Why didn't the awning retract when it started to rain?"* – `ha-wb trace automation.x`: one line per run, with
   the condition it stopped at or the actions that ran.
 - *"Why did the heat pump run all night?"* – finds the entities in the inventory, reads their history as one line
@@ -250,6 +252,7 @@ pull it after changes (each session start reports when HA and the mirror differ)
 | `ha-wb mirror [--check] [kind \| automation.<id>]` | pull into the mirror, or report drift |
 | `ha-wb inventory` | regenerate the inventory |
 | `ha-wb trace automation.a [--max 10] [--run ID]` | last runs of an automation or script, one line each: trigger, the condition it stopped at, the actions that ran, errors; `--run` shows one run step by step |
+| `ha-wb health [--hours 6] [--battery 20] [--all]` | what is broken right now: devices offline, devices partly unavailable, low device batteries, automations off or broken; grouped by device from the inventory |
 | `ha-wb logs [--since 24h] [--errors]` | HA's errors and warnings grouped by integration, with counts and the last and first time, one line per distinct message |
 | `ha-wb why cover.a [--start 24h]` | state changes with their cause from the logbook: automation and trigger, user, other entity, or none (the device itself) |
 | `ha-wb who cover.a ['light.*' …] [--conflicts]` | who triggers on, reads, sets, runs or shows it; entities set by more than one automation. From the mirror, no MCP call |

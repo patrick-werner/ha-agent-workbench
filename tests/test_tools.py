@@ -924,3 +924,61 @@ def test_resolve_url_stays_for_project_scripts(stdio_data, project):
     env = {k: v for k, v in env.items() if k != "HA_MCP_URL"} | {"HA_MCP_COMMAND": "uvx ha-mcp"}
     r = subprocess.run([sys.executable, "-c", code, str(SCRIPTS)], cwd=project, env=env, capture_output=True, text=True)
     assert r.returncode == 1 and "runs over stdio" in r.stderr
+
+
+# ---------- health ----------
+
+def st(eid, state, hours_ago, **attrs):
+    t = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours_ago)
+    return {"entity_id": eid, "state": state, "attributes": attrs, "last_changed": t.isoformat()}
+
+
+def test_health_groups_by_device_and_skips_normal_states(ha, project):
+    data, url = ha
+    (project / "inventory").mkdir()
+    rows = [("switch.valve_a", "Garden valve", "mqtt", "garden", ""), ("sensor.valve_a_flow", "Garden valve", "mqtt", "garden", ""),
+            ("sensor.hp_power", "Heat pump", "heatpump", "basement", ""), ("sensor.hp_flow", "Heat pump", "heatpump", "basement", ""),
+            ("sensor.hp_error", "Heat pump", "heatpump", "basement", ""), ("sensor.hp_cost", "Heat pump", "heatpump", "basement", ""),
+            ("sensor.phone_pace", "Phone", "mobile_app", "", ""), ("sensor.phone_steps", "Phone", "mobile_app", "", ""),
+            ("button.restart_router", "Router", "router", "", "config"),
+            ("sensor.door_battery", "Door", "zigbee", "hall", "diagnostic"),
+            ("binary_sensor.smoke_battery_low", "Smoke", "zigbee", "hall", "diagnostic"),
+            ("sensor.home_battery_soc", "Home battery", "inverter", "basement", "")]
+    (project / "inventory" / "entities.tsv").write_text(
+        "entity_id\tname\tdomain\tarea_id\tplatform\tdevice\tunique_id\tflags\tdevice_class\n"
+        + "".join(f"{e}\tx\t{e.split('.')[0]}\t{area}\t{plat}\t{dev}\t{e}\t{flags}\t\n" for e, dev, plat, area, flags in rows))
+    update(data, all_states=[
+        st("sun.sun", "above_horizon", 30),  # oldest state: HA started 30 h ago
+        st("switch.valve_a", "unavailable", 10), st("sensor.valve_a_flow", "unavailable", 10),
+        st("sensor.hp_power", "1200", 1), st("sensor.hp_flow", "unavailable", 8), st("sensor.hp_error", "unknown", 8),
+        st("sensor.hp_cost", "3.1", 2),
+        st("sensor.phone_pace", "unknown", 20), st("sensor.phone_steps", "4000", 1),
+        st("button.restart_router", "unknown", 30),
+        st("sensor.loose_power", "unavailable", 30), st("sensor.loose_recent", "unavailable", 1),
+        st("sensor.door_battery", "12", 3, device_class="battery"),
+        st("binary_sensor.smoke_battery_low", "on", 3, device_class="battery"),
+        st("sensor.home_battery_soc", "5", 3, device_class="battery"),
+        st("automation.porch_light", "off", 4, friendly_name="Porch light"),
+        st("automation.broken", "unavailable", 30)])
+    r = wb(project, url, "haclient.py", "health")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == [
+        "Devices offline (every entity down):",
+        "  Garden valve (mqtt, garden): 2 entities, 10h00m",
+        "Devices partly unavailable (6 h or longer, largest share first):",
+        "  Heat pump (heatpump, basement): 1 of 4 unavailable, sensor.hp_flow",
+        "Entities without a device, down 6 h or longer:",
+        "  automation.broken  unavailable, since HA started (1d06h ago)",
+        "  sensor.loose_power  unavailable, since HA started (1d06h ago)",
+        "Batteries below 20 %:",
+        "  binary_sensor.smoke_battery_low  low",
+        "  sensor.door_battery  12 %",
+        "Automations not running:",
+        "  automation.broken  unavailable: its config is broken, see ha-wb logs",
+        "  automation.porch_light  turned off, 4h00m  (Porch light)"]
+    r = wb(project, url, "haclient.py", "health", "--hours", "12", "--battery", "10")
+    assert "Garden valve" not in r.stdout and "Heat pump" not in r.stdout and "door_battery" not in r.stdout
+    assert "smoke_battery_low" in r.stdout and "sensor.loose_power" in r.stdout
+    assert "button.restart_router" in wb(project, url, "haclient.py", "health", "--unknown").stdout
+    update(data, all_states=[st("sun.sun", "above_horizon", 30), st("sensor.door_battery", "80", 3, device_class="battery")])
+    assert "Nothing down for 6 h or longer" in wb(project, url, "haclient.py", "health").stdout
