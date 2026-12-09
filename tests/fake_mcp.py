@@ -80,7 +80,8 @@ def tool(name: str, a: dict, d: dict):
     if name == "ha_get_entity":
         return {"entity_entries": [{"entity_id": e["entity_id"], "platform": e.get("platform", "demo"),
                                     "area_id": e.get("area_id"), "device_class": e.get("device_class"),
-                                    "device_id": e.get("device_id"), "unique_id": e["entity_id"]}
+                                    "device_id": e.get("device_id"), "unique_id": e["entity_id"],
+                                    **({"hidden_by": e["hidden_by"]} if "hidden_by" in e else {})}
                                    for e in ents if e["entity_id"] in a["entity_id"]]}, None
     if name == "ha_get_device":
         return {"devices": d.get("devices", []), "has_more": False}, None

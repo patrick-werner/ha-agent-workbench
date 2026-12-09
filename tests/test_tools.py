@@ -229,6 +229,23 @@ def test_inventory_includes_device_class_and_disabled(ha, project):
     assert (project / "inventory" / "entities" / "_no_area.md").exists()
 
 
+def test_inventory_reads_ha_mcp_9_4_formats(ha, project):
+    data, url = ha
+    update(data, entities=DATA["entities"] + [{"entity_id": "sensor.porch_motion", "device_id": "dev_new"},
+                                              {"entity_id": "sensor.attic_temp", "device_id": "dev_old", "hidden_by": "user"}],
+           devices=[{"id": "dev_new", "name": "Motion sensor", "name_by_user": "Porch sensor", "area_id": "kitchen",
+                     "integration_type": "zha"},
+                    {"device_id": "dev_old", "name": "Attic sensor", "integration_sources": ["mqtt"]}])
+    r = wb(project, url, "inventory.py")
+    assert r.returncode == 0, r.stderr
+    rows = (project / "inventory" / "entities.tsv").read_text().splitlines()
+    assert "\tPorch sensor\t" in next(r for r in rows if r.startswith("sensor.porch_motion"))
+    attic = next(r for r in rows if r.startswith("sensor.attic_temp"))
+    assert "\tAttic sensor\t" in attic and "\thidden\t" in attic  # ha-mcp 9.4 sends hidden_by, not hidden
+    devices = (project / "inventory" / "devices.md").read_text()
+    assert "dev_new" in devices and "dev_old" in devices and "2 devices." in devices
+
+
 def test_no_area_name_option(ha, project):
     _, url = ha
     (project / ".ha-workbench.toml").write_text('no_area_name = "_ohne_area"\n')

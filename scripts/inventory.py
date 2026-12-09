@@ -78,7 +78,12 @@ def main() -> None:
         for e in r.get("entity_entries", []):
             registry[e["entity_id"]] = e
 
-    devices = {d["device_id"]: d for d in paginate(c, "ha_get_device", "devices")}
+    devices = {}
+    for d in paginate(c, "ha_get_device", "devices"):
+        # ha-mcp 9.4 lists devices with "id", and "name" is the default name next to "name_by_user"
+        did = d.get("device_id") or d.get("id")
+        if did:
+            devices[did] = {**d, "device_id": did, "name": d.get("name_by_user") or d.get("name")}
 
     # Disabled entities are missing from ha_search, so add the full registry
     reg_all = c.call("ha_call_service", ws_command="config/entity_registry/list", data={})
@@ -112,7 +117,7 @@ def main() -> None:
         e, reg = entities[eid], registry.get(eid, {})
         dev = devices.get(reg.get("device_id") or "", {})
         aid = reg.get("area_id") or area_by_name.get(e.get("area") or "") or dev.get("area_id") or NO_AREA
-        flags = [f for f, on in (("disabled", reg.get("disabled_by")), ("hidden", reg.get("hidden"))) if on]
+        flags = [f for f, on in (("disabled", reg.get("disabled_by")), ("hidden", reg.get("hidden") or reg.get("hidden_by"))) if on]
         if category.get(eid):
             flags.append(category[eid])
         rows.append({

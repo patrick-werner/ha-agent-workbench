@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `ha-wb inventory` works with ha-mcp 9.4: devices come with `id` instead of `device_id`, `name` is the default
+  name next to `name_by_user`, and entity registry entries carry `hidden_by` instead of `hidden`. Older servers still work.
 - Demo GIF: opens with `ha-wb health` ("Is anything broken?"); no white line under shorter scenes.
 
 ## 0.7.0 (2026-12-09)
