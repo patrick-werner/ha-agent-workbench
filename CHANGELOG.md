@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-09)
 
 - `ha-wb health [--hours 6] [--battery 20]`: what is broken right now, from all states in one call. Devices whose
   every entity is down, devices partly unavailable (largest share first, the first 8, `--all` for every one),
