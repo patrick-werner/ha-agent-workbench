@@ -13,6 +13,7 @@ A plugin for Claude Code and Codex: skills, guard hooks and a CLI for running Ho
 | `templates/` | files `ha-wb init` copies into a user's project, config and permission snippets |
 | `tests/` | pytest: `test_guard.py` hooks end to end, `test_tools.py` mirror/inventory/notes/doctor against `fake_mcp.py` |
 | `tools/privacy_check.py` | blocks secrets and personal data, pre-commit and CI |
+| `tools/demo/make_demo.py` | renders `assets/demo.gif` and `assets/session.png` from a real run against the fake server; rerun after output changes |
 
 Rules:
 

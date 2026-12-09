@@ -1,0 +1,317 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["playwright>=1.47", "pillow>=10", "pyyaml>=6"]
+# ///
+"""Render assets/session.png and assets/demo.gif from a real run of ha-wb against the fake ha-mcp server.
+
+Every line shown is real output of the plugin's commands and hooks; only the home is made up (demo data
+below, no real home). Builds a workbench folder with a git history in a temp dir, runs the commands, and
+renders the transcript as a terminal in headless Chrome.
+
+    uv run tools/demo/make_demo.py            writes assets/session.png and assets/demo.gif
+    uv run tools/demo/make_demo.py --text     prints the transcript only
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import html
+import io
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+WB = str(ROOT / "bin" / "ha-wb")
+DAY = dt.date(2026, 12, 8)
+WIDTH = 1240  # "yesterday" in the story
+
+
+def at(day_offset: int, h: int, m: int = 0) -> dt.datetime:
+    return dt.datetime.combine(DAY + dt.timedelta(days=day_offset), dt.time(h, m)).astimezone()
+
+
+# ---------- the demo home ----------
+
+ENTITIES = [
+    ("cover.living_room", "Living room blinds", "living_room"), ("sun.sun", "Sun", None),
+    ("sensor.outdoor_temperature", "Outdoor temperature", None), ("input_boolean.vacation", "Vacation", None),
+    ("sensor.solar_east_power", "Solar east", "roof"), ("sensor.solar_west_power", "Solar west", "roof"),
+    ("sensor.old_power_1", "Old plug 1", None), ("sensor.old_power_2", "Old plug 2", None),
+    ("light.hall", "Hall", "hall"), ("binary_sensor.living_room_window", "Living room window", "living_room"),
+]
+
+SUN_V1 = {"id": "1701", "alias": "Living room: sun protection",
+          "triggers": [{"trigger": "numeric_state", "entity_id": "sun.sun", "attribute": "elevation", "above": 20}],
+          "conditions": [{"condition": "state", "entity_id": "input_boolean.vacation", "state": "off"}],
+          "actions": [{"action": "cover.close_cover", "target": {"entity_id": "cover.living_room"}}], "mode": "single"}
+SUN_V2 = json.loads(json.dumps(SUN_V1))
+SUN_V2["conditions"].append({"condition": "numeric_state", "entity_id": "sensor.outdoor_temperature", "above": 25})
+EVENING = {"id": "1702", "alias": "Living room: blinds at sunset",
+           "triggers": [{"trigger": "sun", "event": "sunset", "offset": "-00:15:00"}],
+           "conditions": [{"condition": "state", "entity_id": "binary_sensor.living_room_window", "state": "off"}],
+           "actions": [{"action": "cover.close_cover", "target": {"entity_id": "cover.living_room"}}], "mode": "single"}
+ENERGY = {"views": [{"title": "Energy", "sections": [{"cards": [
+    {"type": "tile", "entity": "sensor.solar_east_power"}, {"type": "tile", "entity": "sensor.solar_west_power"},
+    {"type": "history-graph", "entities": ["sensor.solar_east_power", "sensor.solar_west_power"]}]}]}]}
+
+
+def demo_data() -> dict:
+    ms = lambda t: int(t.timestamp() * 1000)  # noqa: E731
+    stats = {"sensor.solar_east_power": [], "sensor.solar_west_power": []}
+    east = {10: 1310, 11: 1420, 12: 1290, 13: 960}
+    west = {10: 520, 11: 780, 12: 1180, 13: 1350}
+    for d, (fe, fw) in enumerate(((0.92, 0.95), (1.0, 0.61))):  # yesterday: west drops away
+        for h in east:
+            stats["sensor.solar_east_power"].append({"start": ms(at(d - 1, h)), "mean": round(east[h] * fe, 1)})
+            stats["sensor.solar_west_power"].append({"start": ms(at(d - 1, h)), "mean": round(west[h] * fw, 1)})
+    sun_ctx = {"context_event_type": "automation_triggered", "context_entity_id": "automation.sun_protection",
+               "context_name": "Living room: sun protection", "context_message": "triggered by numeric state of sun.sun"}
+    logbook = [
+        {"entity_id": "cover.living_room", "state": "closed", "when": at(0, 11, 42).timestamp(), **sun_ctx},
+        {"entity_id": "cover.living_room", "state": "open", "when": at(0, 14, 5).timestamp(), "context_user_id": "3f9a1c2e77d04b"},
+        {"entity_id": "cover.living_room", "state": "closed", "when": at(0, 14, 7).timestamp(), **sun_ctx},
+        {"entity_id": "cover.living_room", "state": "open", "when": at(0, 15, 30).timestamp()},
+    ]
+    return {
+        "automations": {"sun_protection": SUN_V1},
+        "scripts": {}, "dashboards": {}, "helpers": {},
+        "entities": [{"entity_id": e, "friendly_name": n, "area_id": a} for e, n, a in ENTITIES],
+        "areas": [{"area_id": a, "name": a.replace("_", " ").title()} for a in ("living_room", "roof", "hall")],
+        "states": {"sensor.backup_last_successful_automatic_backup": {"state": (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=6)).isoformat()}},
+        "statistics": stats, "logbook": logbook,
+    }
+
+
+# ---------- running the real commands ----------
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Demo:
+    def __init__(self, tmp: Path):
+        self.tmp = tmp
+        self.home = tmp / "my-home"
+        self.home.mkdir()
+        self.data = tmp / "data.json"
+        self.data.write_text(json.dumps(demo_data()))
+        port = free_port()
+        self.srv = subprocess.Popen([sys.executable, str(ROOT / "tests" / "fake_mcp.py"), str(port), str(self.data)])
+        for _ in range(200):
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=0.1).close()
+                break
+            except OSError:
+                time.sleep(0.05)
+        self.env = {**os.environ, "HA_MCP_URL": f"http://127.0.0.1:{port}/mcp", "CLAUDE_PLUGIN_ROOT": str(ROOT),
+                    "CLAUDE_PLUGIN_DATA": str(tmp / "plugin-data"), "GIT_AUTHOR_NAME": "demo",
+                    "GIT_AUTHOR_EMAIL": "demo@example.com", "GIT_COMMITTER_NAME": "demo",
+                    "GIT_COMMITTER_EMAIL": "demo@example.com", "GIT_CEILING_DIRECTORIES": str(tmp)}
+
+    def sh(self, *cmd: str, env: dict | None = None) -> str:
+        r = subprocess.run(cmd, cwd=self.home, capture_output=True, text=True, env={**self.env, **(env or {})})
+        if r.returncode not in (0, 1):
+            raise SystemExit(f"{' '.join(cmd)} failed: {r.stderr}")
+        return r.stdout.rstrip("\n")
+
+    def wb(self, *args: str) -> str:
+        return self.sh(WB, *args)
+
+    def update(self, **changes) -> None:
+        d = json.loads(self.data.read_text())
+        d.update(changes)
+        self.data.write_text(json.dumps(d))
+
+    def commit(self, msg: str, when: dt.datetime) -> None:
+        stamp = when.isoformat()
+        self.sh("git", "add", "-A")
+        self.sh("git", "commit", "-qm", msg, env={"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp})
+
+    def hook(self, event: str, **payload) -> dict:
+        r = subprocess.run([sys.executable, str(ROOT / "scripts" / "guard.py"), event], cwd=self.home, text=True,
+                           capture_output=True, env=self.env,
+                           input=json.dumps({"session_id": "demo", "cwd": str(self.home), **payload}))
+        return json.loads(r.stdout)["hookSpecificOutput"]
+
+    def close(self) -> None:
+        self.srv.terminate()
+
+
+def transcript(d: Demo) -> list[dict]:
+    """Build the history, then run the commands of the story. Returns scenes: caption, command, output."""
+    (d.home / ".ha-workbench.toml").write_text(
+        'mirror_kinds = ["automations", "scripts", "scenes", "dashboards", "helpers"]\n')
+    d.sh("git", "init", "-q")
+    d.wb("init")
+    d.wb("inventory")
+    d.wb("mirror")
+    d.commit("Sun protection for the living room", at(-7, 18, 20))
+    d.update(dashboards={"dashboard-energy": ENERGY})
+    d.wb("mirror")
+    d.commit("Energy dashboard: both solar strings and today's yield", at(-3, 20, 5))
+    d.update(automations={"sun_protection": SUN_V2, "blinds_evening": EVENING})
+    d.wb("mirror")
+    d.commit("Sun protection only above 25 °C outside; blinds down at sunset", at(0, 9, 10))
+    ui = json.loads(json.dumps(EVENING))
+    ui["triggers"][0]["offset"] = "-00:45:00"  # edited in the HA UI, not pulled yet
+    d.update(automations={"sun_protection": SUN_V2, "blinds_evening": ui})
+
+    scenes = []
+    s = d.hook("session", hook_event_name="SessionStart", source="startup")
+    scenes.append({"caption": "Session start: edits made in the HA UI since the last pull",
+                   "hook": ("SessionStart", "note", s["additionalContext"])})
+    scenes.append({"caption": "What changed this week, and why",
+                   "cmd": "ha-wb changes --since 10d", "out": d.wb("changes", "--since", "10d")})
+    scenes.append({"caption": "Troubleshooting: why did the blinds close again at 14:07?",
+                   "cmd": "ha-wb why cover.living_room --start 2d", "out": d.wb("why", "cover.living_room", "--start", "2d")})
+    scenes.append({"caption": "Who else touches the blinds (from the mirror, no API call)",
+                   "cmd": "ha-wb who cover.living_room", "out": d.wb("who", "cover.living_room")})
+    scenes.append({"caption": "Compare both solar strings around noon",
+                   "cmd": "ha-wb stats sensor.solar_east_power sensor.solar_west_power --period hour --start 3d --hours 10-13",
+                   "out": d.wb("stats", "sensor.solar_east_power", "sensor.solar_west_power", "--period", "hour",
+                               "--start", "3d", "--hours", "10-13")})
+    out = d.wb("restore", "automation.sun_protection")
+    head, _, config = out.partition("\nconfig:\n")
+    scenes.append({"caption": "Undo yesterday's change",
+                   "cmd": "ha-wb restore automation.sun_protection",
+                   "out": head + "\nconfig:\n" + (config[:110] + " …" if len(config) > 110 else config)})
+    h = d.hook("pre", tool_name="mcp__home-assistant__ha_remove_entity",
+               tool_input={"entity_id": ["sensor.old_power_1", "sensor.old_power_2"]})
+    scenes.append({"caption": "Seatbelts for what is hard to undo",
+                   "hook": ("PreToolUse ha_remove_entity", "ask", h["permissionDecisionReason"])})
+    return scenes
+
+
+# ---------- rendering ----------
+
+CSS = """
+body { margin: 0; background: transparent; }
+.win { width: %(w)spx; background: #1f2227; border-radius: 14px; overflow: hidden;
+       font: 15.5px/1.5 'SF Mono', Menlo, Consolas, monospace; color: #d7dae0; box-shadow: 0 8px 30px #0003; }
+.bar { background: #2c3038; padding: 12px 18px; color: #9aa3b2; display: flex; gap: 8px; align-items: center; }
+.dot { width: 13px; height: 13px; border-radius: 50%%; display: inline-block; }
+.body { padding: 18px 22px 22px; min-height: %(h)spx; }
+.cap { color: #7fb3ff; font: 600 15px -apple-system, 'Segoe UI', sans-serif; margin: 14px 0 6px; }
+.cap:first-child { margin-top: 0; }
+.cmd { color: #e6e6e6; white-space: pre-wrap; } .cmd b { color: #6fd3a8; font-weight: normal; }
+.out { white-space: pre-wrap; color: #c3c8d1; margin: 2px 0 8px; }
+.out .add { color: #8fd18f; } .out .del { color: #f08c8c; }
+.hook { border-left: 4px solid #e5b55a; background: #33302a; padding: 8px 12px; margin: 4px 0 8px;
+        white-space: pre-wrap; border-radius: 4px; }
+.hook.note { border-color: #7fb3ff; background: #262d38; }
+.hook .t { color: #e5b55a; font-weight: bold; } .hook.note .t { color: #7fb3ff; }
+.cursor { background: #d7dae0; color: #1f2227; }
+"""
+
+
+def esc_out(text: str) -> str:
+    lines = []
+    for z in text.splitlines():
+        e = html.escape(z)
+        if z.startswith("+") and not z.startswith("+++"):
+            e = f'<span class="add">{e}</span>'
+        elif z.startswith("-") and not z.startswith("---"):
+            e = f'<span class="del">{e}</span>'
+        lines.append(e)
+    return "\n".join(lines)
+
+
+def scene_html(sc: dict, typed: int | None = None, show_out: bool = True) -> str:
+    parts = [f'<div class="cap">{html.escape(sc["caption"])}</div>']
+    if "cmd" in sc:
+        cmd = sc["cmd"] if typed is None else sc["cmd"][:typed]
+        cur = '<span class="cursor"> </span>' if typed is not None or not show_out else ""
+        parts.append(f'<div class="cmd"><b>$</b> {html.escape(cmd)}{cur}</div>')
+        if show_out:
+            parts.append(f'<div class="out">{esc_out(sc["out"])}</div>')
+    elif show_out:
+        name, kind, text = sc["hook"]
+        label = "ASK" if kind == "ask" else "context for the agent"
+        parts.append(f'<div class="hook {kind}"><span class="t">hook · {html.escape(name)} → {label}</span>\n'
+                     f'{html.escape(text)}</div>')
+    return "".join(parts)
+
+
+def page(body: str, width: int, min_h: int) -> str:
+    dots = "".join(f'<span class="dot" style="background:{c}"></span>' for c in ("#ee6a5f", "#f5be4f", "#62c554"))
+    return (f"<html><head><style>{CSS % {'w': width, 'h': min_h}}</style></head><body><div class='win'>"
+            f"<div class='bar'>{dots}<span style='margin-left:10px'>ha-agent-workbench · example session "
+            f"(demo data)</span></div><div class='body'>{body}</div></div></body></html>")
+
+
+def render(scenes: list[dict], out_png: Path, out_gif: Path) -> None:
+    from PIL import Image
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        try:
+            browser = p.chromium.launch(channel="chrome", headless=True)
+        except Exception:
+            browser = p.chromium.launch(headless=True)
+        # Still image: the troubleshooting and undo story on one screen.
+        still = [scenes[i] for i in (2, 3, 4, 5)]
+        undo = dict(still[3])
+        undo["out"] = undo["out"].split("\n\nWrite it back")[0] + "\n\nWrite it back with ha_config_set_automation(…), then mirror and log."
+        still[3] = undo
+        pg = browser.new_page(viewport={"width": WIDTH, "height": 600}, device_scale_factor=2)
+        pg.set_content(page("".join(scene_html(s) for s in still), WIDTH, 0))
+        pg.locator(".win").screenshot(path=str(out_png), omit_background=True)
+
+        # GIF: one scene per screen, the command typed, then its output.
+        pg = browser.new_page(viewport={"width": WIDTH, "height": 600}, device_scale_factor=1)
+        frames: list[tuple[bytes, int]] = []
+
+        def shot(body: str, ms: int) -> None:
+            pg.set_content(page(body, WIDTH, 470))
+            frames.append((pg.locator(".win").screenshot(), ms))
+
+        for sc in scenes:
+            if "cmd" in sc:
+                n = len(sc["cmd"])
+                for k in (n // 3, 2 * n // 3):
+                    shot(scene_html(sc, typed=k), 120)
+                shot(scene_html(sc, show_out=False), 500)
+            shot(scene_html(sc), 4200 if len(sc.get("out", "")) > 300 or "hook" in sc else 3200)
+        browser.close()
+    imgs = [Image.open(io.BytesIO(b)).convert("RGB") for b, _ in frames]
+    w, h = max(i.width for i in imgs), max(i.height for i in imgs)
+    canvas = []
+    for i in imgs:
+        c = Image.new("RGB", (w, h), (255, 255, 255))
+        c.paste(i, (0, 0))
+        canvas.append(c.quantize(colors=64, method=Image.Quantize.MEDIANCUT))
+    canvas[0].save(out_gif, save_all=True, append_images=canvas[1:], duration=[ms for _, ms in frames],
+                   loop=0, optimize=True, disposal=1)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--text", action="store_true", help="print the transcript only")
+    a = ap.parse_args()
+    with tempfile.TemporaryDirectory() as t:
+        d = Demo(Path(t))
+        try:
+            scenes = transcript(d)
+        finally:
+            d.close()
+    if a.text:
+        for sc in scenes:
+            print(f"### {sc['caption']}")
+            print(f"$ {sc['cmd']}\n{sc['out']}\n" if "cmd" in sc else f"[hook {sc['hook'][0]}] {sc['hook'][2]}\n")
+        return
+    render(scenes, ROOT / "assets" / "session.png", ROOT / "assets" / "demo.gif")
+    print(f"{ROOT / 'assets' / 'session.png'}\n{ROOT / 'assets' / 'demo.gif'}")
+
+
+if __name__ == "__main__":
+    main()

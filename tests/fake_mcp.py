@@ -8,6 +8,7 @@ fail {tool: "error text"}  (that tool answers with isError), empty [domain...] (
 statistics {entity: [{start: ms, mean: ...}]}, logbook [{entity_id, state, when, context_...}], history {entity: [{state, last_changed}]}, summaries {entity: {...}}.
 """
 
+import hashlib
 import json
 import socketserver
 import sys
@@ -19,6 +20,10 @@ TOOLS = ["ha_search", "ha_config_get_automation", "ha_config_get_script", "ha_co
          "ha_config_get_dashboard", "ha_config_list_helpers", "ha_get_integration", "ha_get_overview",
          "ha_list_floors_areas", "ha_get_entity", "ha_get_device", "ha_call_service", "ha_config_get_label",
          "ha_get_app", "ha_get_state", "ha_get_history"]
+
+
+def chash(cfg) -> str:
+    return hashlib.sha1(json.dumps(cfg, sort_keys=True).encode()).hexdigest()[:16]
 
 
 def tool(name: str, a: dict, d: dict):
@@ -37,12 +42,12 @@ def tool(name: str, a: dict, d: dict):
         key = (a.get("entity_id") or a.get("identifier", "")).split(".", 1)[1]
         if key not in d.get("automations", {}):
             return None, f"Automation {key} not found"
-        return {"config": d["automations"][key], "config_hash": "h"}, None
+        return {"config": d["automations"][key], "config_hash": chash(d["automations"][key])}, None
     if name == "ha_config_get_script":
         key = a["script_id"].split(".", 1)[1]
         if key not in d.get("scripts", {}):
             return None, f"Script {key} not found"
-        return {"config": d["scripts"][key], "config_hash": "h"}, None
+        return {"config": d["scripts"][key], "config_hash": chash(d["scripts"][key])}, None
     if name == "ha_config_get_scene":
         return {"scenes": [], "has_more": False}, None
     if name == "ha_config_get_dashboard":
@@ -50,7 +55,7 @@ def tool(name: str, a: dict, d: dict):
             return {"dashboards": [{"url_path": k} for k in d.get("dashboards", {})]}, None
         if a["url_path"] not in d.get("dashboards", {}):
             return None, "Dashboard not found"
-        return {"config": d["dashboards"][a["url_path"]], "config_hash": "h"}, None
+        return {"config": d["dashboards"][a["url_path"]], "config_hash": chash(d["dashboards"][a["url_path"]])}, None
     if name == "ha_config_list_helpers":
         return {"helpers": d.get("helpers", {}).get(a["helper_type"], []), "has_more": False}, None
     if name == "ha_get_integration":

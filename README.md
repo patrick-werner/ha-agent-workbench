@@ -19,7 +19,8 @@
 </p>
 
 <p align="center">
-  <img src="assets/session.png" alt="Example session: the agent finds entities in the local inventory, reads states in one line each, is asked for approval before unlocking a door, cannot edit the mirror by hand, and is reminded to mirror and log a change" width="820">
+  <img src="assets/demo.gif" alt="Example session with demo data: at session start the agent learns which automation was edited in the HA UI; ha-wb changes lists the week's changes with their reasons; ha-wb why shows that the blinds closed again because the sun protection automation fired; ha-wb who shows two automations setting the same blinds; ha-wb stats compares two solar strings at noon in one table; ha-wb restore shows the diff to undo yesterday's change; removing entities asks first and names the last backup" width="900"><br>
+  <sub>Real output of the plugin's commands and hooks against a demo home (<a href="tools/demo/make_demo.py">tools/demo</a>).</sub>
 </p>
 
 ## Why

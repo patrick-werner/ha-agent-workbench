@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- README: animated demo and still image rendered from a real run of the commands and hooks against a demo home
+  (`tools/demo/make_demo.py`), about dashboards, automations and troubleshooting instead of locks.
+- Test server returns content-based config hashes.
+
 ## 0.3.0 (2026-12-09)
 
 - `ha-wb why <entity>`: state changes with their cause from HA's logbook (automation and trigger, user, other
