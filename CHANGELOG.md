@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 (2026-12-09)
 
 - `ha-wb why --start` takes `30m` like `history` and `stats` (only `30min` worked), and an unreadable time gives a hint instead of a traceback.
 - Stop hook: mirroring, logging and committing in one command no longer asks for a changelog entry again.
