@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Set up the current folder as an ha-workbench project. Existing files are never overwritten.
+"""Set up the current folder as an ha-agent-workbench project. Existing files are never overwritten.
 
     ha-wb init [--no-agents-md]
 

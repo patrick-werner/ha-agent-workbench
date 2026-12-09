@@ -1,4 +1,4 @@
-# Working on ha-workbench
+# Working on ha-agent-workbench
 
 A plugin for Claude Code and Codex: skills, guard hooks and a CLI for running Home Assistant through ha-mcp.
 

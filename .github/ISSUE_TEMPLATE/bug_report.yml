@@ -15,7 +15,7 @@ body:
     id: versions
     attributes:
       label: Versions
-      description: ha-workbench, agent, ha-mcp, Home Assistant, Python (`ha-wb doctor` shows most of them)
+      description: ha-agent-workbench, agent, ha-mcp, Home Assistant, Python (`ha-wb doctor` shows most of them)
     validations: {required: true}
   - type: textarea
     id: what

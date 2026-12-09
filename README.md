@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/icon.png" alt="ha-workbench icon" width="112">
+  <img src="assets/icon.png" alt="ha-agent-workbench icon" width="112">
 </p>
 
-<h1 align="center">ha-workbench</h1>
+<h1 align="center">ha-agent-workbench</h1>
 
 <p align="center">
   <b>Let Claude Code or Codex run your Home Assistant – with a memory, a change history and seatbelts.</b><br>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/patrick-werner/ha-workbench/actions/workflows/ci.yml"><img src="https://github.com/patrick-werner/ha-workbench/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/patrick-werner/ha-agent-workbench/actions/workflows/ci.yml"><img src="https://github.com/patrick-werner/ha-agent-workbench/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/Claude%20Code-plugin-D97757" alt="Claude Code plugin">
   <img src="https://img.shields.io/badge/Codex-plugin-10A37F" alt="Codex plugin">
   <img src="https://img.shields.io/badge/Home%20Assistant-ha--mcp-41BDF5" alt="Home Assistant via ha-mcp">
@@ -25,7 +25,7 @@
 
 ha-mcp gives an agent the tools to change your Home Assistant. It does not give it a memory, a history or
 limits. After a few sessions you wonder which automation it changed, why, and what it touched in the UI
-meanwhile. ha-workbench turns a folder into the agent's workbench:
+meanwhile. ha-agent-workbench turns a folder into the agent's workbench:
 
 | | |
 |---|---|
@@ -57,15 +57,15 @@ flowchart TB
 
    ```text
    # Claude Code
-   /plugin marketplace add patrick-werner/ha-workbench
-   /plugin install ha-workbench@ha-workbench
+   /plugin marketplace add patrick-werner/ha-agent-workbench
+   /plugin install ha-agent-workbench@ha-agent-workbench
 
    # Codex
-   codex plugin marketplace add patrick-werner/ha-workbench
-   codex plugin add ha-workbench@ha-workbench
+   codex plugin marketplace add patrick-werner/ha-agent-workbench
+   codex plugin add ha-agent-workbench@ha-agent-workbench
    ```
 
-3. In an empty folder (or your existing HA notes repo) run the setup skill: `/ha-workbench:ha-setup` in
+3. In an empty folder (or your existing HA notes repo) run the setup skill: `/ha-agent-workbench:ha-setup` in
    Claude Code, `$ha-setup` in Codex. It checks the prerequisites, creates the config, changelog and
    AGENTS.md, and pulls the inventory and the mirror. `ha-wb doctor` tells you what is missing.
 
@@ -86,7 +86,7 @@ Codex users: open `/hooks` once and trust the plugin's hooks; see [Codex notes](
 
 Measured on a real instance with 1,676 entities, one sample each (tokens ≈ bytes / 4):
 
-| Task | ha-workbench | Direct MCP call | Saving |
+| Task | ha-agent-workbench | Direct MCP call | Saving |
 |---|---|---|---|
 | Find an entity | `grep` the inventory: ~120 | `ha_search`: ~370–490 | 3–4× |
 | Read 3 states | `ha-wb state`: ~20 | `ha_get_state`: ~4,000 (default), ~130 (`fields=["state"]`) | 6–200× |
@@ -112,7 +112,7 @@ Keep this repository **private**: it describes your home.
 
 ## Safety
 
-| ha-workbench never… | ha-workbench enforces… |
+| ha-agent-workbench never… | ha-agent-workbench enforces… |
 |---|---|
 | writes to Home Assistant itself (only the agent does, through ha-mcp) | approval before locks, alarm panels, valves, sirens, garage doors and gates are switched |
 | stores the MCP URL or any token in your folder | approval before a backup is restored or deleted |
@@ -180,7 +180,7 @@ Settings: [templates/ha-workbench.toml](templates/ha-workbench.toml). Recommende
 | [komal-SkyNET/claude-skill-homeassistant](https://github.com/komal-SkyNET/claude-skill-homeassistant) | git repo of `/config`, deploy via scp | git is the source and pushes YAML to HA; the reverse of this plugin |
 | [thiagoholder/home-assistant-skills](https://github.com/thiagoholder/home-assistant-skills) | knowledge skills wired to ha-mcp | no local state |
 
-Choose ha-workbench if you manage HA mostly through the UI and an agent and want history and guard rails.
+Choose ha-agent-workbench if you manage HA mostly through the UI and an agent and want history and guard rails.
 Choose a git-first setup if YAML files are your source of truth: the mirror here is read-only, so
 `git revert` does not undo a change in HA.
 

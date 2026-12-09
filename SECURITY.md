@@ -1,6 +1,6 @@
 # Security policy
 
-ha-workbench guards locks, alarm panels, valves, sirens, garage doors, gates and backups. A way around
+ha-agent-workbench guards locks, alarm panels, valves, sirens, garage doors, gates and backups. A way around
 those guards, a leak of the ha-mcp URL or a token, or a hook that lets a guarded call through is a
 security issue.
 

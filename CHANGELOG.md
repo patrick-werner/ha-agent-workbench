@@ -2,6 +2,8 @@
 
 ## 0.2.0 (2026-12-09)
 
+- Renamed from ha-workbench to **ha-agent-workbench**; install as `ha-agent-workbench@ha-agent-workbench`.
+  The command `ha-wb`, the project file `.ha-workbench.toml` and the skill names stay the same.
 - Guard through the mirror: starting a script or triggering an automation asks for approval when the
   mirrored object, or a script it calls, switches a guarded entity.
 - `ha-wb doctor`: checks Python, uv, git, config, the ha-mcp connection and tools, inventory and mirror,

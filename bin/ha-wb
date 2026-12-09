@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ha-workbench command line. Claude Code puts a plugin's bin/ on PATH; elsewhere call it by full path
+# ha-agent-workbench command line. Claude Code puts a plugin's bin/ on PATH; elsewhere call it by full path
 # or symlink it into your PATH.
 set -euo pipefail
 src="${BASH_SOURCE[0]}"

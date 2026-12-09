@@ -1,4 +1,4 @@
-"""Project configuration for ha-workbench.
+"""Project configuration for ha-agent-workbench.
 
 A project opts in by having a `.ha-workbench.toml` file in its root. Every script and hook
 looks for that file from the current directory upwards; without it, hooks do nothing.

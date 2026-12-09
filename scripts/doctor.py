@@ -23,7 +23,7 @@ REQUIRED = {"ha_search", "ha_get_state", "ha_get_history", "ha_config_get_automa
             "ha_config_get_dashboard", "ha_config_list_helpers", "ha_get_integration", "ha_get_entity",
             "ha_get_device", "ha_list_floors_areas", "ha_get_overview", "ha_call_service"}
 OPTIONAL = {"ha_list_files": "mirror kind yaml", "ha_read_file": "mirror kind yaml"}
-PLUGIN = "ha-workbench"
+PLUGIN = "ha-agent-workbench"
 
 failed = False
 

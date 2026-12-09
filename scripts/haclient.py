@@ -85,7 +85,7 @@ class Client:
         self._bp: tuple[str, str | None] | None = None
         try:
             init = self._rpc("initialize", {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
-                                            "clientInfo": {"name": "ha-workbench", "version": "1"}})
+                                            "clientInfo": {"name": "ha-agent-workbench", "version": "1"}})
         except (urllib.error.URLError, TimeoutError) as e:
             raise SystemExit(f"Cannot reach the ha-mcp server: {getattr(e, 'reason', e)}. Is Home Assistant up?")
         self.server_info = init.get("serverInfo", {})

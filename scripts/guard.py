@@ -78,7 +78,7 @@ def git(root: Path, *args: str) -> subprocess.CompletedProcess | None:
 
 def state_dir() -> Path:
     base = os.environ.get("CLAUDE_PLUGIN_DATA") or os.environ.get("PLUGIN_DATA")
-    d = Path(base) / "state" if base else Path(tempfile.gettempdir()) / "ha-workbench"
+    d = Path(base) / "state" if base else Path(tempfile.gettempdir()) / "ha-agent-workbench"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -256,7 +256,7 @@ def commands(cmd: str) -> list[list[str]]:
 
 
 def invocations(cmd: str) -> list[tuple[str, list[str]]]:
-    """(tool, args) for every ha-workbench command or Python script a command line really starts.
+    """(tool, args) for every ha-agent-workbench command or Python script a command line really starts.
 
     `ha-wb mirror x` gives ("mirror", ["x"]); `uv run tools/gen.py --dry` gives ("tools/gen.py", ["--dry"]).
     """
@@ -642,7 +642,7 @@ def approve(keys: list[str]) -> None:
 
 def main() -> None:
     if sys.version_info < (3, 11):
-        print("ha-workbench hooks need Python 3.11+ as python3; hooks are inactive.", file=sys.stderr)
+        print("ha-agent-workbench hooks need Python 3.11+ as python3; hooks are inactive.", file=sys.stderr)
         return
     sys.path.insert(0, str(Path(__file__).parent))
     import wbconfig
@@ -663,9 +663,9 @@ def main() -> None:
             return
         {"pre": pre, "post": post, "stop": stop}[sys.argv[1]](Ctx(payload, cfg))
     except SystemExit as e:
-        print(f"ha-workbench: {e}", file=sys.stderr)
+        print(f"ha-agent-workbench: {e}", file=sys.stderr)
     except Exception as e:  # a hook must never break the agent's tool call
-        print(f"ha-workbench hook error: {type(e).__name__}: {e}", file=sys.stderr)
+        print(f"ha-agent-workbench hook error: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 if __name__ == "__main__":

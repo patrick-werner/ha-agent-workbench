@@ -1,12 +1,12 @@
 {
-  "name": "ha-workbench",
+  "name": "ha-agent-workbench",
   "version": "0.2.0",
   "description": "Workbench for running Home Assistant through the ha-mcp server: local inventory and read-only mirror in git, change journal, token-saving CLI, dashboard screenshots, and guard hooks for locks, alarms and generated files.",
   "author": {
     "name": "Patrick Werner"
   },
-  "homepage": "https://github.com/patrick-werner/ha-workbench",
-  "repository": "https://github.com/patrick-werner/ha-workbench",
+  "homepage": "https://github.com/patrick-werner/ha-agent-workbench",
+  "repository": "https://github.com/patrick-werner/ha-agent-workbench",
   "license": "MIT",
   "keywords": [
     "home-assistant",
@@ -18,7 +18,7 @@
   "skills": "./skills/",
   "hooks": "./hooks/hooks.json",
   "interface": {
-    "displayName": "HA Workbench",
+    "displayName": "HA Agent Workbench",
     "shortDescription": "Home Assistant via ha-mcp: inventory, mirror, journal, guards",
     "longDescription": "Keeps a local inventory and a read-only git mirror of your Home Assistant, maintains a change journal, offers a compact CLI for states and statistics, takes dashboard screenshots, and guards locks, alarms, valves, sirens, gates and backups. Needs the ha-mcp server.",
     "developerName": "Patrick Werner",
