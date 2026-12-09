@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 (2026-12-09)
+
+- `ha-wb` works with ha-mcp over stdio (`uvx ha-mcp`): it starts the server with the command, arguments and
+  environment from Claude Code's or Codex's config, including a project `.mcp.json` with `${VAR}` expansion.
+  `HA_MCP_COMMAND` overrides the config like `HA_MCP_URL`. `ha-wb doctor` shows the transport.
+  README: when to use stdio and what it costs (slower per command, file and YAML tools may be missing).
+
 ## 0.3.1 (2026-12-09)
 
 - `ha-wb why --start` takes `30m` like `history` and `stats` (only `30min` worked), and an unreadable time gives a hint instead of a traceback.

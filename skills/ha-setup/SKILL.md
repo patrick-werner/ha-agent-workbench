@@ -9,10 +9,10 @@ disable-model-invocation: true
 1. Prerequisites; report what is missing (after step 2, `ha-wb doctor` checks all of this at once):
    - ha-mcp is connected: its tools (`ha_get_state`, ...) are available. If not, point to
      https://github.com/homeassistant-ai/ha-mcp and stop.
-   - `python3` 3.11 or newer on PATH (the hooks switch off with older versions); ha-mcp reachable over
-     HTTP (`ha-wb` uses the same URL); `uv` for `ha-wb mirror` and `ha-wb screenshot`; Google Chrome for screenshots.
-   - `ha-wb tools` lists the server's tools. If it cannot find the URL, the server is configured under
-     another name: set `server_name` in `.ha-workbench.toml`, or export `HA_MCP_URL`.
+   - `python3` 3.11 or newer on PATH (the hooks switch off with older versions); ha-mcp configured over
+     HTTP or stdio (`ha-wb` uses the same URL or command); `uv` for `ha-wb mirror` and `ha-wb screenshot`; Google Chrome for screenshots.
+   - `ha-wb tools` lists the server's tools. If it cannot find the server, it is configured under
+     another name: set `server_name` in `.ha-workbench.toml`, or export `HA_MCP_URL` (or `HA_MCP_COMMAND`).
 2. In the project folder run `ha-wb init`. It creates `.ha-workbench.toml`, `changelog.md`, `backlog.md`,
    `docs/gotchas/README.md` and `AGENTS.md`, keeping existing files. For Claude Code suggest the line
    `@AGENTS.md` in CLAUDE.md.

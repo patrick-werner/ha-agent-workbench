@@ -56,15 +56,16 @@ def main() -> int:
              "Run `ha-wb init` or the ha-setup skill.")
     server_name = cfg.server_name if cfg else wbconfig.Config.server_name
 
-    from haclient import Client, ToolError, resolve_url
+    from haclient import Client, ToolError, resolve_server
     try:
-        url = resolve_url(server_name)
-        line("ok", f"MCP URL for server '{server_name}' found (not shown)")
+        server = resolve_server(server_name)
+        line("ok", f"MCP server '{server_name}' found, {server.transport}"
+             + (" (URL not shown)" if server.url else f" ({server.command[0]})"))
     except SystemExit as e:
-        line("FAIL", "MCP URL", str(e))
+        line("FAIL", "MCP server", str(e))
         return 1
     try:
-        c = Client(url, timeout=20)
+        c = Client(server, timeout=20 if server.url else 60)
         names = {t["name"] for t in c.list_tools()}
         line("ok", f"ha-mcp reachable, version {c.server_info.get('version', '?')}, {len(names)} tools")
     except SystemExit as e:

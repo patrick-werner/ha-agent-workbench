@@ -1,7 +1,7 @@
 # ha-agent-workbench project settings. The file's presence turns the workbench on for this folder.
 # Every key is optional; the values below are the defaults.
 
-# Name of the ha-mcp server in your Claude Code or Codex MCP config (used to find its URL).
+# Name of the ha-mcp server in your Claude Code or Codex MCP config (used to find its URL or command).
 # server_name = "home-assistant"
 
 # IANA time zone for timestamps in generated files; default: this computer's time zone.

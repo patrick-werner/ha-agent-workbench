@@ -1,6 +1,8 @@
-"""Minimal fake ha-mcp server for tests: streamable HTTP, answers from a JSON file read on every request.
+"""Minimal fake ha-mcp server for tests: streamable HTTP or stdio, answers from a JSON file read on every request.
 
     python fake_mcp.py <port> <data.json>
+    python fake_mcp.py --stdio <data.json>     one JSON-RPC message per line; pings the client once first,
+                                               and exits on demand if FAKE_MCP_EXIT is set (tests the error path)
 
 data.json keys: automations {id: config}, scripts {id: config}, dashboards {url_path: config},
 helpers {type: [items]}, entities [{entity_id, ...}], areas [...], devices [...], states {...},
@@ -10,6 +12,7 @@ statistics {entity: [{start: ms, mean: ...}]}, logbook [{entity_id, state, when,
 
 import hashlib
 import json
+import os
 import socketserver
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -100,31 +103,59 @@ def tool(name: str, a: dict, d: dict):
     return {}, None
 
 
+def answer(req: dict) -> dict | None:
+    """JSON-RPC answer to a request; None for a notification."""
+    if "id" not in req:
+        return None
+    d = json.loads(DATA.read_text())
+    if req["method"] == "initialize":
+        res = {"protocolVersion": "2025-06-18", "capabilities": {}, "serverInfo": {"name": "fake", "version": "9.9"}}
+    elif req["method"] == "tools/list":
+        res = {"tools": [{"name": n} for n in TOOLS]}
+    else:
+        data, err = tool(req["params"]["name"], req["params"]["arguments"], d)
+        res = ({"content": [{"type": "text", "text": err}], "isError": True} if err
+               else {"content": [{"type": "text", "text": json.dumps(data)}]})
+    return {"jsonrpc": "2.0", "id": req["id"], "result": res}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
     def do_POST(self):
-        req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if "id" not in req:
+        out = answer(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+        if out is None:
             self.send_response(202)
             self.end_headers()
             return
-        d = json.loads(DATA.read_text())
-        if req["method"] == "initialize":
-            res = {"protocolVersion": "2025-06-18", "capabilities": {}, "serverInfo": {"name": "fake", "version": "9.9"}}
-        elif req["method"] == "tools/list":
-            res = {"tools": [{"name": n} for n in TOOLS]}
-        else:
-            data, err = tool(req["params"]["name"], req["params"]["arguments"], d)
-            res = ({"content": [{"type": "text", "text": err}], "isError": True} if err
-                   else {"content": [{"type": "text", "text": json.dumps(data)}]})
-        body = json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": res}).encode()
+        body = json.dumps(out).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+
+def serve_stdio() -> None:
+    """Like ha-mcp over stdio: logs on stderr, a ping and a log notification before the first answer."""
+    print("fake ha-mcp starting", file=sys.stderr, flush=True)
+    if os.environ.get("FAKE_MCP_EXIT"):
+        print(os.environ["FAKE_MCP_EXIT"], file=sys.stderr, flush=True)
+        sys.exit(3)
+    pinged = False
+    for line in sys.stdin:
+        req = json.loads(line)
+        if "method" not in req:  # the client's answer to our ping
+            continue
+        if not pinged:
+            pinged = True
+            print(json.dumps({"jsonrpc": "2.0", "id": "srv-1", "method": "ping"}), flush=True)
+            print(json.dumps({"jsonrpc": "2.0", "method": "notifications/message",
+                              "params": {"level": "info", "data": "hello"}}), flush=True)
+        out = answer(req)
+        if out is not None:
+            print(json.dumps(out), flush=True)
 
 
 class Server(HTTPServer):
@@ -134,4 +165,7 @@ class Server(HTTPServer):
         self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
 
 
-Server(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+if sys.argv[1] == "--stdio":
+    serve_stdio()
+else:
+    Server(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()

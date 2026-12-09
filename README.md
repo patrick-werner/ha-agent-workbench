@@ -77,8 +77,8 @@ flowchart TB
 
 ## Quick start
 
-1. Connect [ha-mcp](https://github.com/homeassistant-ai/ha-mcp) to Claude Code or Codex over HTTP, under the
-   name `home-assistant` (see [Connect ha-mcp](#connect-ha-mcp)).
+1. Connect [ha-mcp](https://github.com/homeassistant-ai/ha-mcp) to Claude Code or Codex, over HTTP or stdio,
+   under the name `home-assistant` (see [Connect ha-mcp](#connect-ha-mcp)).
 2. Install the plugin:
 
    ```text
@@ -116,9 +116,30 @@ Codex users: open `/hooks` once and trust the plugin's hooks; see [Codex notes](
 3. Restart the agent and check that the `ha_*` tools show up (`/mcp` in Claude Code). After the plugin is
    installed, `ha-wb doctor` tests the connection.
 
-`ha-wb` reads the same URL from those files, so it never lands in your folder. A stdio setup (`uvx ha-mcp`) has
-no URL and does not work. Under another server name, set `server_name` in `.ha-workbench.toml`, or export
-`HA_MCP_URL`.
+`ha-wb` reads the same URL from those files, so it never lands in your folder. Under another server name, set
+`server_name` in `.ha-workbench.toml`, or export `HA_MCP_URL`.
+
+HTTP is recommended. A stdio setup, where the agent starts ha-mcp itself, works too, for an installation without
+apps (add-ons) or if you prefer not to run ha-mcp in Home Assistant. `ha-wb` then starts it the same way, with
+the command, arguments and environment from the agent's config (also a project `.mcp.json`, with `${VAR}`
+expanded):
+
+```text
+claude mcp add --scope user home-assistant -e HOMEASSISTANT_URL=http://homeassistant.local:8123 \
+  -e HOMEASSISTANT_TOKEN=<token> -- uvx ha-mcp
+codex mcp add home-assistant --env HOMEASSISTANT_URL=http://homeassistant.local:8123 \
+  --env HOMEASSISTANT_TOKEN=<token> -- uvx ha-mcp
+```
+
+What stdio costs:
+
+- Each `ha-wb` command and each hook that asks HA starts its own ha-mcp: about 2-3 seconds more per command
+  (a state query takes under 0.2 seconds over HTTP).
+- Depending on the ha-mcp version, the file and YAML tools (`ha_read_file`, `ha_config_set_yaml`, ...) are
+  missing over stdio. Then YAML files are not mirrored and cannot be changed; `ha-wb doctor` warns about it.
+- The token sits in plain text in the agent's config, like the secret URL does for HTTP.
+
+`HA_MCP_COMMAND="uvx ha-mcp"` overrides the config like `HA_MCP_URL` does.
 
 ### Dashboard screenshots (optional)
 
@@ -250,8 +271,8 @@ Settings: [templates/ha-workbench.toml](templates/ha-workbench.toml). Recommende
 
 ## Requirements
 
-- [ha-mcp](https://github.com/homeassistant-ai/ha-mcp) connected **over HTTP** (`ha-wb` uses the same URL; a
-  stdio setup such as `uvx ha-mcp` has none). The official HA MCP server is not supported.
+- [ha-mcp](https://github.com/homeassistant-ai/ha-mcp) connected over HTTP or stdio (`ha-wb` uses the same
+  URL, or starts the same command). The official HA MCP server is not supported.
 - Python 3.11+ as `python3` (macOS ships 3.9; with it the hooks switch themselves off).
 - [uv](https://docs.astral.sh/uv/) for `ha-wb mirror`, `ha-wb restore` and `ha-wb screenshot`; Google Chrome for screenshots.
 - macOS or Linux. The keychain lookup for the screenshot token is macOS only; elsewhere set `HA_TOKEN`.

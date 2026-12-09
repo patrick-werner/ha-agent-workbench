@@ -538,8 +538,10 @@ def last_backup(ctx: Ctx) -> str:
     """Age of the last automatic backup, from the backup integration's sensor; empty if not available."""
     try:
         sys.path.insert(0, str(Path(__file__).parent))
-        from haclient import Client, resolve_url
-        line = Client(resolve_url(ctx.cfg.server_name), timeout=5).state(BACKUP_SENSOR)
+        from haclient import Client, resolve_server
+        server = resolve_server(ctx.cfg.server_name)
+        with Client(server, timeout=5 if server.url else 10) as c:  # stdio: the server starts first
+            line = c.state(BACKUP_SENSOR)
         stamp = datetime.datetime.fromisoformat(line.split(": ", 1)[1].strip())
         hours = (datetime.datetime.now(datetime.timezone.utc) - stamp).total_seconds() / 3600
         return (f"Last automatic backup {hours:.0f} hours ago." if hours < 48 else

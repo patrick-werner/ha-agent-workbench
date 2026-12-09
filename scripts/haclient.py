@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal MCP client for ha-mcp over Streamable HTTP, standard library only.
+"""Minimal MCP client for ha-mcp over Streamable HTTP or stdio, standard library only.
 
 Library use:
     from haclient import Client
@@ -14,25 +14,36 @@ Command line, one line per result, much shorter than a chat tool call:
     python3 haclient.py why light.a [--start 24h] [--max 100]   changes with their cause (logbook)
     python3 haclient.py tools                    list the server's tools
 
-The server URL usually contains a secret and is never written to the project.
+The server is configured where the agent has it, so its URL or token never lands in the project.
 It is looked up in this order:
-  1. environment variable HA_MCP_URL
-  2. ~/.claude.json, mcpServers[<server_name>].url (also per project)
-  3. ~/.codex/config.toml, [mcp_servers.<server_name>] url
+  1. environment variable HA_MCP_URL (HTTP) or HA_MCP_COMMAND (stdio, a command line such as "uvx ha-mcp")
+  2. ~/.claude.json, mcpServers[<server_name>] of the project (or the nearest parent)
+  3. .mcp.json in the project folder
+  4. ~/.claude.json, user-level mcpServers[<server_name>], then that of any project
+  5. ~/.codex/config.toml, [mcp_servers.<server_name>]
+An entry with url is reached over HTTP, one with command is started over stdio with its args and env
+(${VAR} and ${VAR:-default} are expanded as in Claude Code).
 server_name comes from .ha-workbench.toml (default "home-assistant").
 """
 
 from __future__ import annotations
 
+import collections
+import dataclasses
 import datetime as dt
 import json
 import os
+import queue
 import re
+import shlex
+import subprocess
 import sys
+import threading
 import time
 import tomllib
 import urllib.error
 import urllib.request
+import weakref
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -41,60 +52,88 @@ import wbconfig  # noqa: E402
 PROTOCOL_VERSION = "2025-06-18"
 
 
-def resolve_url(server_name: str | None = None) -> str:
-    """URL of the ha-mcp server (HTTP transport only; a stdio setup has no URL)."""
-    url = os.environ.get("HA_MCP_URL")
-    if url:
-        return url
+@dataclasses.dataclass
+class Server:
+    """How to reach ha-mcp: a URL (HTTP) or a command to start (stdio)."""
+    url: str | None = None
+    command: list[str] = dataclasses.field(default_factory=list)
+    env: dict[str, str] = dataclasses.field(default_factory=dict)
+    cwd: str | None = None
+
+    @property
+    def transport(self) -> str:
+        return "http" if self.url else "stdio"
+
+
+def expand(value: str) -> str:
+    """${VAR} and ${VAR:-default} from the environment, as Claude Code expands them in MCP configs."""
+    return re.sub(r"\$\{(\w+)(?::-([^}]*))?\}", lambda m: os.environ.get(m[1], m[2] or ""), value)
+
+
+def server_from(entry: dict) -> Server | None:
+    """Server from an MCP config entry (Claude Code or Codex), None if it has neither url nor command."""
+    if not isinstance(entry, dict):
+        return None
+    if entry.get("url"):
+        return Server(url=expand(str(entry["url"])))
+    if entry.get("command"):
+        env = {str(k): expand(str(v)) for k, v in (entry.get("env") or {}).items()}
+        cmd = [expand(str(entry["command"])), *(expand(str(a)) for a in entry.get("args") or [])]
+        return Server(command=cmd, env=env, cwd=entry.get("cwd"))
+    return None
+
+
+def resolve_server(server_name: str | None = None) -> Server:
+    """Where the ha-mcp server is, from the environment or the agent's MCP config."""
+    if os.environ.get("HA_MCP_URL"):
+        return Server(url=os.environ["HA_MCP_URL"])
+    if os.environ.get("HA_MCP_COMMAND"):
+        return Server(command=shlex.split(os.environ["HA_MCP_COMMAND"]))
     cfg = wbconfig.load(required=False)
     if server_name is None:
         server_name = cfg.server_name if cfg else "home-assistant"
     root = str(cfg.root) if cfg else os.getcwd()
+
+    def first(*sources):
+        for src in sources:
+            found = server_from((src or {}).get(server_name))
+            if found:
+                return found
+        return None
+
     claude = Path.home() / ".claude.json"
-    if claude.exists():
-        data = json.loads(claude.read_text())
-        projects = data.get("projects", {})
-        # The current project first (or the nearest parent), then the user-level server, then any project.
-        for path in sorted((p for p in projects if root == p or root.startswith(p.rstrip("/") + "/")), key=len, reverse=True):
-            srv = projects[path].get("mcpServers", {}).get(server_name)
-            if srv and srv.get("url"):
-                return srv["url"]
-        srv = data.get("mcpServers", {}).get(server_name)
-        if srv and srv.get("url"):
-            return srv["url"]
-        for proj in projects.values():
-            srv = proj.get("mcpServers", {}).get(server_name)
-            if srv and srv.get("url"):
-                return srv["url"]
+    data = json.loads(claude.read_text()) if claude.exists() else {}
+    projects = data.get("projects", {})
+    # Claude Code's order: local (this project or the nearest parent), project (.mcp.json), user; then any project.
+    nearest = sorted((p for p in projects if root == p or root.startswith(p.rstrip("/") + "/")), key=len, reverse=True)
+    mcp_json = Path(root) / ".mcp.json"
+    found = first(*(projects[p].get("mcpServers") for p in nearest),
+                  json.loads(mcp_json.read_text()).get("mcpServers") if mcp_json.exists() else None,
+                  data.get("mcpServers"),
+                  *(proj.get("mcpServers") for proj in projects.values()))
+    if found:
+        return found
     codex = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "config.toml"
     if codex.exists():
-        srv = tomllib.loads(codex.read_text()).get("mcp_servers", {}).get(server_name, {})
-        if srv.get("url"):
-            return srv["url"]
-    raise SystemExit(f"No URL for MCP server '{server_name}'. Set HA_MCP_URL, or configure ha-mcp over HTTP in "
-                     "Claude Code or Codex under that name (server_name in .ha-workbench.toml).")
+        found = first(tomllib.loads(codex.read_text()).get("mcp_servers"))
+        if found:
+            return found
+    raise SystemExit(f"No MCP server '{server_name}' found. Set HA_MCP_URL or HA_MCP_COMMAND, or configure ha-mcp "
+                     "in Claude Code or Codex under that name (server_name in .ha-workbench.toml).")
 
 
 class ToolError(RuntimeError):
     pass
 
 
-class Client:
-    def __init__(self, url: str | None = None, timeout: float = 120):
-        self.url = url or resolve_url()
-        self.timeout = timeout
-        self.session_id: str | None = None
-        self._id = 0
-        self._bp: tuple[str, str | None] | None = None
-        try:
-            init = self._rpc("initialize", {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
-                                            "clientInfo": {"name": "ha-agent-workbench", "version": "1"}})
-        except (urllib.error.URLError, TimeoutError) as e:
-            raise SystemExit(f"Cannot reach the ha-mcp server: {getattr(e, 'reason', e)}. Is Home Assistant up?")
-        self.server_info = init.get("serverInfo", {})
-        self._post({"jsonrpc": "2.0", "method": "notifications/initialized"})
+class Http:
+    """Streamable HTTP: one POST per message, the answer as JSON or an event stream."""
 
-    def _post(self, payload: dict) -> list[dict]:
+    def __init__(self, url: str, timeout: float):
+        self.url, self.timeout = url, timeout
+        self.session_id: str | None = None
+
+    def send(self, payload: dict) -> list[dict]:
         headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
                    "MCP-Protocol-Version": PROTOCOL_VERSION}
         if self.session_id:
@@ -122,10 +161,130 @@ class Client:
         parsed = json.loads(body)
         return parsed if isinstance(parsed, list) else [parsed]
 
+    def close(self) -> None:
+        pass
+
+
+def _stop(proc: subprocess.Popen) -> None:
+    """End a stdio server as the MCP spec says: close its input, then terminate, then kill."""
+    if proc.poll() is not None:
+        return
+    try:
+        proc.stdin.close()
+        proc.wait(2)
+        return
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    proc.terminate()
+    try:
+        proc.wait(2)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
+class Stdio:
+    """stdio: the server runs as a child process, one JSON-RPC message per line on stdin and stdout."""
+
+    def __init__(self, server: Server, timeout: float):
+        self.timeout = timeout
+        try:
+            self.proc = subprocess.Popen(server.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         stderr=subprocess.PIPE, env={**os.environ, **server.env}, cwd=server.cwd)
+        except OSError as e:  # command not found, not executable
+            raise ConnectionError(f"cannot start {server.command[0]}: {e.strerror or e}") from e
+        self.lines: queue.Queue[bytes | None] = queue.Queue()
+        self.stderr: collections.deque[str] = collections.deque(maxlen=5)
+        threading.Thread(target=self._read_stdout, daemon=True).start()
+        threading.Thread(target=self._read_stderr, daemon=True).start()
+        self._finalizer = weakref.finalize(self, _stop, self.proc)
+
+    def _read_stdout(self) -> None:
+        for line in self.proc.stdout:
+            self.lines.put(line)
+        self.lines.put(None)
+
+    def _read_stderr(self) -> None:
+        for line in self.proc.stderr:
+            if line.strip():
+                self.stderr.append(line.decode(errors="replace").rstrip())
+
+    def _write(self, msg: dict) -> None:
+        try:
+            self.proc.stdin.write(json.dumps(msg).encode() + b"\n")
+            self.proc.stdin.flush()
+        except OSError as e:
+            raise self._gone() from e
+
+    def _gone(self) -> ConnectionError:
+        try:
+            self.proc.wait(1)
+        except subprocess.TimeoutExpired:
+            pass
+        time.sleep(0.1)  # let the stderr reader catch up
+        tail = " | ".join(self.stderr)
+        return ConnectionError(f"the server exited (code {self.proc.returncode})" + (f": {tail}" if tail else ""))
+
+    def send(self, payload: dict) -> list[dict]:
+        self._write(payload)
+        if "id" not in payload:
+            return []
+        deadline = time.monotonic() + self.timeout
+        while True:
+            try:
+                line = self.lines.get(timeout=max(0.0, deadline - time.monotonic()))
+            except queue.Empty:
+                raise TimeoutError(f"no answer within {self.timeout:.0f} s") from None
+            if line is None:
+                raise self._gone()
+            try:
+                msg = json.loads(line)
+            except json.JSONDecodeError:
+                continue  # stray output on stdout
+            if not isinstance(msg, dict):
+                continue
+            if "method" in msg and "id" in msg:  # a request from the server: answer ping, decline the rest
+                self._write({"jsonrpc": "2.0", "id": msg["id"], "result": {}} if msg["method"] == "ping" else
+                            {"jsonrpc": "2.0", "id": msg["id"],
+                             "error": {"code": -32601, "message": f"{msg['method']} not supported"}})
+            elif msg.get("id") == payload["id"] and "method" not in msg:
+                return [msg]
+
+    def close(self) -> None:
+        self._finalizer()
+
+
+class Client:
+    def __init__(self, url: str | Server | None = None, timeout: float = 120):
+        server = url if isinstance(url, Server) else Server(url=url) if url else resolve_server()
+        self.server = server
+        self.timeout = timeout
+        self._id = 0
+        self._bp: tuple[str, str | None] | None = None
+        try:
+            self.transport = Http(server.url, timeout) if server.url else Stdio(server, timeout)
+            init = self._rpc("initialize", {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
+                                            "clientInfo": {"name": "ha-agent-workbench", "version": "1"}})
+        except OSError as e:  # URLError, TimeoutError, ConnectionError
+            if hasattr(self, "transport"):
+                self.transport.close()
+            hint = "Is Home Assistant up?" if server.url else "Check its command and env in the MCP config."
+            raise SystemExit(f"Cannot reach the ha-mcp server ({server.transport}): {getattr(e, 'reason', e)}. {hint}")
+        self.server_info = init.get("serverInfo", {})
+        self.transport.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    def close(self) -> None:
+        self.transport.close()
+
+    def __enter__(self) -> Client:
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
     def _rpc(self, method: str, params: dict | None = None) -> dict:
         self._id += 1
         rid = self._id
-        for m in self._post({"jsonrpc": "2.0", "id": rid, "method": method, "params": params or {}}):
+        for m in self.transport.send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params or {}}):
             if m.get("id") == rid:
                 if "error" in m:
                     raise ToolError(f"{method}: {m['error']}")

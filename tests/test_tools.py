@@ -284,6 +284,68 @@ def test_doctor_checks_connection_before_init(ha, project):
     assert "FAIL  config" in r.stdout and "ha-mcp reachable" in r.stdout
 
 
+# ---------- stdio transport ----------
+
+FAKE = str(ROOT / "tests" / "fake_mcp.py")
+
+
+@pytest.fixture()
+def stdio_data(tmp_path):
+    data = tmp_path / "data.json"
+    data.write_text(json.dumps(DATA))
+    return data
+
+
+def wb_stdio(project, script, *args, **env):
+    """Run a script with no HA_MCP_URL, so it finds the server in the agent's config under HOME."""
+    base = {k: v for k, v in os.environ.items() if k not in ("HA_MCP_URL", "HA_MCP_COMMAND", "CODEX_HOME")}
+    return subprocess.run([sys.executable, str(SCRIPTS / script), *args], cwd=project,
+                          env={**base, "HOME": str(project.parent), **env}, capture_output=True, text=True, timeout=60)
+
+
+def test_stdio_server_from_claude_config(stdio_data, project):
+    entry = {"type": "stdio", "command": sys.executable, "args": [FAKE, "--stdio", "${FAKE_DATA}"],
+             "env": {"HOMEASSISTANT_URL": "http://homeassistant.local:8123"}}
+    (project.parent / ".claude.json").write_text(json.dumps(
+        {"projects": {str(project.resolve()): {"mcpServers": {"home-assistant": entry}}}}))
+    r = wb_stdio(project, "haclient.py", "state", "sun.sun", FAKE_DATA=str(stdio_data))
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "sun.sun: above_horizon"
+    r = wb_stdio(project, "mirror.py", FAKE_DATA=str(stdio_data))
+    assert r.returncode == 0, r.stderr
+    assert (project / "ha" / "automations" / "porch_light.yaml").exists()
+    r = wb_stdio(project, "doctor.py", FAKE_DATA=str(stdio_data))
+    assert "server 'home-assistant' found, stdio" in r.stdout and "ha-mcp reachable, version 9.9" in r.stdout
+
+
+def test_stdio_server_from_project_mcp_json_and_codex(stdio_data, project):
+    (project / ".mcp.json").write_text(json.dumps({"mcpServers": {"home-assistant": {
+        "command": sys.executable, "args": [FAKE, "--stdio", "${FAKE_DATA:-missing.json}"]}}}))
+    r = wb_stdio(project, "haclient.py", "tools", FAKE_DATA=str(stdio_data))
+    assert r.returncode == 0, r.stderr
+    assert "ha_get_state" in r.stdout.split()
+    (project / ".mcp.json").unlink()
+    codex = project.parent / ".codex"
+    codex.mkdir()
+    (codex / "config.toml").write_text(f'[mcp_servers.home-assistant]\ncommand = {json.dumps(sys.executable)}\n'
+                                       f'args = [{json.dumps(FAKE)}, "--stdio", {json.dumps(str(stdio_data))}]\n')
+    r = wb_stdio(project, "haclient.py", "state", "sun.sun")
+    assert r.stdout.strip() == "sun.sun: above_horizon", r.stderr
+
+
+def test_stdio_override_and_server_that_exits(stdio_data, project):
+    cmd = f"{sys.executable} {FAKE} --stdio {stdio_data}"
+    r = wb_stdio(project, "haclient.py", "state", "sun.sun", HA_MCP_COMMAND=cmd)
+    assert r.stdout.strip() == "sun.sun: above_horizon", r.stderr
+    r = wb_stdio(project, "haclient.py", "state", "sun.sun", HA_MCP_COMMAND=cmd, FAKE_MCP_EXIT="HOMEASSISTANT_TOKEN not set")
+    assert r.returncode == 1
+    assert "Cannot reach the ha-mcp server (stdio)" in r.stderr and "HOMEASSISTANT_TOKEN not set" in r.stderr
+    r = wb_stdio(project, "haclient.py", "state", "sun.sun", HA_MCP_COMMAND="no-such-command-xyz")
+    assert r.returncode == 1 and "cannot start no-such-command-xyz" in r.stderr
+    r = wb_stdio(project, "haclient.py", "state", "sun.sun")
+    assert r.returncode == 1 and "No MCP server 'home-assistant' found" in r.stderr
+
+
 # ---------- session start hook ----------
 
 def session_hook(project, url):
