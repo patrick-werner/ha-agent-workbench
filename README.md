@@ -38,11 +38,16 @@ meanwhile. ha-workbench turns a folder into the agent's workbench:
 Home Assistant stays the single source of truth: nothing in the folder is ever written back to HA.
 
 ```mermaid
-flowchart LR
-    A["Claude Code / Codex"] -- "changes, live data" --> M["ha-mcp"] --> HA[("Home Assistant")]
-    A -- "grep, read" --> W["workbench folder<br/>inventory/ · ha/ · changelog.md"]
-    HA -. "ha-wb mirror / inventory<br/>(read-only pull)" .-> W
-    G{{"guard hooks"}} -. "ask · deny · remind" .-> A
+flowchart TB
+    A["Claude Code / Codex"]
+    G{{"guard hooks: ask · deny · remind"}}
+    M["ha-mcp"]
+    HA[("Home Assistant")]
+    W["workbench folder: inventory/ · ha/ · changelog.md"]
+    G -.-> A
+    A -- "changes, live data" --> M --> HA
+    A -- "grep, read" --> W
+    HA -. "ha-wb mirror / inventory (read-only)" .-> W
 ```
 
 ## Quick start
