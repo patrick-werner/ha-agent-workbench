@@ -444,6 +444,18 @@ def test_why_names_the_cause(ha, project):
     assert "not in the logbook" in wb(project, url, "haclient.py", "why", "sensor.power", "--start", "2026-01-01").stdout
 
 
+def test_relative_times_match_history_and_stats():
+    """Regression: `why --start 40m` crashed, only `40min` was accepted, while history and stats take `40m`."""
+    sys.path.insert(0, str(SCRIPTS))
+    import haclient
+    now = dt.datetime(2026, 1, 10, 8, 0, tzinfo=dt.timezone.utc)
+    assert haclient.since("40m", now) == haclient.since("40min", now) == now - dt.timedelta(minutes=40)
+    assert haclient.since("6H", now) == now - dt.timedelta(hours=6)
+    assert haclient.since("1w", now) == now - dt.timedelta(weeks=1)
+    with pytest.raises(SystemExit, match="Cannot read time"):
+        haclient.since("yesterday", now)
+
+
 def test_stats_and_history_to_csv(ha, project):
     data, url = ha
     ms = int(local(10).timestamp() * 1000)

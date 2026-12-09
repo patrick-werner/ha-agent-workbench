@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `ha-wb why --start` takes `30m` like `history` and `stats` (only `30min` worked), and an unreadable time gives a hint instead of a traceback.
+- Stop hook: mirroring, logging and committing in one command no longer asks for a changelog entry again.
 - README: animated demo and still image rendered from a real run of the commands and hooks against a demo home
   (`tools/demo/make_demo.py`), about dashboards, automations and troubleshooting instead of locks.
 - Test server returns content-based config hashes.

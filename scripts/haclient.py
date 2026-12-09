@@ -310,12 +310,16 @@ class Client:
 
 
 def since(value: str, now: dt.datetime) -> dt.datetime:
-    """'30min', '12h', '2d', '1w' before now, or an ISO time (local time if it has no offset)."""
-    m = re.fullmatch(r"\s*(\d+)\s*(min|h|d|w)\s*", value)
+    """'30m' or '30min', '12h', '2d', '1w' before now, or an ISO time (local time if it has no offset).
+    Same relative forms as `history` and `stats`, which hand them to ha-mcp."""
+    m = re.fullmatch(r"\s*(\d+)\s*(m|min|h|d|w)\s*", value, re.IGNORECASE)
     if m:
-        n, unit = int(m.group(1)), m.group(2)
-        return now - dt.timedelta(**{dict(min="minutes", h="hours", d="days", w="weeks")[unit]: n})
-    t = dt.datetime.fromisoformat(value)
+        n, unit = int(m.group(1)), m.group(2).lower()
+        return now - dt.timedelta(**{dict(m="minutes", min="minutes", h="hours", d="days", w="weeks")[unit]: n})
+    try:
+        t = dt.datetime.fromisoformat(value)
+    except ValueError:
+        raise SystemExit(f"Cannot read time {value!r}: use 30m, 6h, 2d, 1w or an ISO time like 2026-01-10T08:00")
     return t if t.tzinfo else t.astimezone()
 
 
@@ -410,14 +414,14 @@ def main() -> None:
     st.add_argument("--hours", help="only these hours of the day, e.g. 10-14 or 6-9,17-20 (hour and 5minute periods)")
     h = sub.add_parser("history", help="state changes, one line each")
     h.add_argument("entity", nargs="+")
-    h.add_argument("--start", default="24h", help="ISO time or relative: 30min, 6h, 2d (history keeps ~10 days)")
+    h.add_argument("--start", default="24h", help="ISO time or relative: 30m, 6h, 2d (history keeps ~10 days)")
     h.add_argument("--end", help="ISO time, default now")
     h.add_argument("--summary", action="store_true", help="number of changes and time per state instead of lines")
     h.add_argument("--max", type=int, default=200, help="at most this many lines, the newest (default 200)")
     h.add_argument("--csv", help="write time, entity, state to this CSV file instead")
     w = sub.add_parser("why", help="state changes with their cause, from the logbook")
     w.add_argument("entity", nargs="+")
-    w.add_argument("--start", default="24h", help="ISO time or relative: 30min, 6h, 2d")
+    w.add_argument("--start", default="24h", help="ISO time or relative: 30m, 6h, 2d")
     w.add_argument("--end", help="ISO time, default now")
     w.add_argument("--max", type=int, default=100, help="at most this many lines, the newest (default 100)")
     st.add_argument("--csv", help="write the table to this CSV file instead")

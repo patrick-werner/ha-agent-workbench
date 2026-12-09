@@ -613,6 +613,7 @@ def pre(ctx: Ctx) -> None:
         if mirror_args(cmd) is not None:
             z = load_state(ctx.p)
             z["mirror_before"] = mirror_sum(ctx)
+            z["journal_before"] = checksum(ctx.root, ctx.cfg.changelog_path)
             save_state(ctx.p, z)
     else:
         return
@@ -692,9 +693,12 @@ def post(ctx: Ctx) -> None:
                     del z["pending"][k]
             mark = z.pop("mirror_before", None)
             changed = mirror_sum(ctx) != mark if mark is not None else True
-            # An uncommitted changelog entry explains what the mirror just pulled (change, log, mirror).
+            journal_before = z.pop("journal_before", None)
+            logged_now = journal_before is not None and checksum(ctx.root, ctx.cfg.changelog_path) != journal_before
+            # An uncommitted changelog entry explains what the mirror just pulled (change, log, mirror), and so
+            # does one written in the same command, even if that command committed it already.
             # Without one, new drift points to a change made in the HA UI.
-            if changed and not journal_explains_drift(ctx):
+            if changed and not logged_now and not journal_explains_drift(ctx):
                 journal_due(ctx, z)
         if any(t == "inventory" and not is_help(a) for t, a in calls):
             z["pending"].pop("inventory", None)

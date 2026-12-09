@@ -205,6 +205,20 @@ def test_mirror_after_log_does_not_re_arm(project):
     assert run("stop", project) is None
 
 
+def test_mirror_log_and_commit_in_one_command_needs_nothing(project):
+    """Regression: change, then `mirror && note log && git commit` in one command asked for an entry again,
+    because by the post hook the entry was already committed and the drift looked unexplained."""
+    change_automation(project)
+    cmd = "ha-wb mirror automations && ha-wb note log 'changed a' && git add -A && git commit -m 'changed a'"
+    run("pre", project, tool_name="Bash", tool_input={"command": cmd})
+    (project / "ha" / "automations" / "a.yaml").write_text("alias: a2\n")
+    (project / "changelog.md").write_text("# Changelog\n\n- changed a\n")
+    git(project, "-c", "user.email=t@example.com", "-c", "user.name=t", "add", ".")
+    git(project, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "changed a")
+    run("post", project, tool_name="Bash", tool_input={"command": cmd})
+    assert run("stop", project) is None
+
+
 def test_ui_drift_without_log_asks_for_entry(project):
     run("pre", project, tool_name="Bash", tool_input={"command": "ha-wb mirror"})
     (project / "ha" / "automations" / "a.yaml").write_text("alias: changed in UI\n")
