@@ -28,6 +28,14 @@ If something does not work (no connection, missing tools, hooks silent), run `ha
   As a chat tool call: `ha_get_state` with a list and `fields=["state"]`.
 - Statistics: `ha-wb stats <entity>... [--type mean|min|max|change] [--start 7d] [--period hour|day] [--hours 10-14]`.
   Several entities give one table, a column each. Counters (`total_increasing`) need `--type change`.
+- Why an entity changed: `ha-wb why <entity>... [--start 24h]`, each change with its cause from the logbook
+  (automation and trigger, user, other entity; none means the device, its integration or a remote). Numeric
+  sensors are not in the logbook: use `history`.
+- Who uses an entity: `ha-wb who <entity|pattern>... [--conflicts]`, from the mirror without MCP: which
+  automations, scripts, scenes, dashboards and helpers trigger on it, read, set, run or show it. Run it before
+  changing or renaming an entity, and when two automations may work against each other.
+- What runs when: `ha-wb timeline`, time and sun triggers of all automations in order of the day.
+- Data for your own analysis: `--csv <file>` on `stats` and `history` writes a file instead of chat lines.
 - What changed in HA: `ha-wb changes [--since 7d|2026-01-10]`, one line per mirror commit with the
   objects touched, plus what was pulled but not committed.
 - State changes: `ha-wb history <entity>... [--start 24h] [--end T]`, one line per change (raw history
@@ -49,7 +57,8 @@ If something does not work (no connection, missing tools, hooks silent), run `ha
    and inventory, the entry as message: write it as the reason). Backlog: `ha-wb note todo "Section" "Text"`,
    `ha-wb note done "Start of item" ["Text"]`.
 5. New quirk learned: add it to `docs/gotchas/<topic>.md` right away.
-6. Dashboards: check visually with `ha-wb screenshot <url_path> [--view v] [--mobile] [--dark]` and look at the PNG.
+6. Dashboards: check visually with `ha-wb screenshot <url_path> [--view v] [--mobile] [--dark]` and look at the PNG;
+   `--sizes phone,tablet,desktop` shows all three side by side in one image.
 
 Undo: `ha-wb restore automation.<id>` (also `script.`, `scene.`) prints the previous version from the
 mirror's git history, the diff and the ha-mcp call that writes it back; `--list` shows the versions,

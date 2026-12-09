@@ -32,17 +32,20 @@ was touched in the UI meanwhile. ha-agent-workbench turns a folder into the agen
 ### What it is good for
 
 **📊 Dashboards.** The agent builds and reworks dashboards through ha-mcp, or through generator scripts you
-keep in the folder, then takes a screenshot (phone size, dark mode, a single card or pop-up) and looks at its
-own work before it calls it done. Every version lands in the mirror, so you see what changed between two
+keep in the folder, then takes a screenshot (phone, tablet and desktop side by side in one image, dark mode,
+a single card or pop-up) and looks at its own work before it calls it done. Every version lands in the mirror, so you see what changed between two
 redesigns.
 
 **⚙️ Automations.** It writes and changes automations, scripts, scenes and helpers, pulls the result into the
-mirror and logs why. Edits made in the HA UI show up at the next session start. A change that turns out
+mirror and logs why. Edits made in the HA UI show up at the next session start. Before it touches an entity
+it sees, from the mirror alone, which automations trigger on it, read it or set it, and when two of them fight
+over the same cover; `ha-wb timeline` lists what runs when during the day. A change that turns out
 wrong is undone from the mirror's history: *"Yesterday's change to the porch light was a mistake, undo it."*
 
-**🔍 Troubleshooting.** *"Why did the inverter go off-grid at 10:03?"*, *"Compare both solar strings at noon
-for the last two weeks"*, *"What changed in HA since Friday?"* The agent finds entities in the inventory,
-reads history and statistics as compact tables and checks which automations in the mirror are involved, without
+**🔍 Troubleshooting.** *"Why did the blind close at 14:00?"*, *"Why did the inverter go off-grid at 10:03?"*,
+*"Compare both solar strings at noon for the last two weeks"*, *"What changed in HA since Friday?"* The agent
+finds entities in the inventory, reads each change with its cause (which automation, user or device), history
+and statistics as compact tables or CSV files, and checks which automations in the mirror are involved, without
 pouring thousands of tokens of JSON into the chat.
 
 ### What is in the box
@@ -139,6 +142,8 @@ Set `ha_url` in `.ha-workbench.toml` if Home Assistant is not at `http://homeass
   phone."* – writes it through ha-mcp or your generator script, takes screenshots, fixes what looks off.
 - *"Close the blinds when the sun is on the big window, but not in winter."* – writes the automation, pulls it
   into the mirror, logs the reason.
+- *"Why did the blind close at two in the afternoon?"* – `ha-wb why cover.x`: every change with its cause, the
+  automation and its trigger, a user, or the remote; then `ha-wb who cover.x` for every automation that sets it.
 - *"Why did the heat pump run all night?"* – finds the entities in the inventory, reads their history as one line
   per change, checks which automations in the mirror touch them.
 - *"Compare the two solar strings between 10 and 14 o'clock for the last two weeks."* – one table from
@@ -223,14 +228,17 @@ pull it after changes (each session start reports when HA and the mirror differ)
 | Command | Does |
 |---|---|
 | `ha-wb state sensor.a sensor.b [--attrs a,b]` | current states, one line each |
-| `ha-wb stats sensor.a [sensor.b …] [--type change] [--start 7d] [--period day] [--hours 10-14]` | long-term statistics, one line per period, a column per entity |
-| `ha-wb history sensor.a [sensor.b …] [--start 24h] [--summary] [--max 200]` | state changes, one line each; `--summary`: changes and time per state |
+| `ha-wb stats sensor.a [sensor.b …] [--type change] [--start 7d] [--period day] [--hours 10-14]` | long-term statistics, one line per period, a column per entity; `--csv file` writes them to a file |
+| `ha-wb history sensor.a [sensor.b …] [--start 24h] [--summary] [--max 200]` | state changes, one line each; `--summary`: changes and time per state; `--csv file` |
 | `ha-wb mirror [--check] [kind \| automation.<id>]` | pull into the mirror, or report drift |
 | `ha-wb inventory` | regenerate the inventory |
+| `ha-wb why cover.a [--start 24h]` | state changes with their cause from the logbook: automation and trigger, user, other entity, or none (the device itself) |
+| `ha-wb who cover.a ['light.*' …] [--conflicts]` | who triggers on, reads, sets, runs or shows it; entities set by more than one automation. From the mirror, no MCP call |
+| `ha-wb timeline` | time and sun triggers of all automations in order of the day. From the mirror |
 | `ha-wb changes [--since 7d]` | what changed in HA, one line per commit of the mirror with the objects touched |
 | `ha-wb restore automation.<id> [--list] [--at 2026-01-10 \| <commit>]` | earlier version from the mirror's git history, with diff and the call that writes it back; also `script.` and `scene.` |
 | `ha-wb note log "Text"` / `todo "Section" "Text"` / `done "Start"` | changelog and backlog; with `auto_commit` the entry commits changelog, mirror and inventory |
-| `ha-wb screenshot <url_path> [--view v] [--mobile] [--dark] [--element sel]` | PNG of a dashboard |
+| `ha-wb screenshot <url_path> [--view v] [--mobile] [--dark] [--element sel] [--sizes phone,tablet,desktop]` | PNG of a dashboard; `--sizes` puts several widths side by side in one image |
 | `ha-wb approve <keys>` | allow one guarded call (Codex) |
 | `ha-wb init` | set up the current folder |
 | `ha-wb doctor` | check Python, uv, the ha-mcp connection, the setup and the plugin |

@@ -418,3 +418,96 @@ def test_changes_lists_commits_with_objects_and_pending(project):
     assert out[3].strip() == "changed automation.porch_light; new script.good_night"
     assert out[4] == "Not committed yet: new automation.morning"
     assert "_meta" not in r.stdout
+
+
+
+# ---------- why, csv ----------
+
+def test_why_names_the_cause(ha, project):
+    data, url = ha
+    t = local(8).timestamp()
+    update(data, logbook=[
+        {"entity_id": "cover.blind", "state": "closed", "when": t, "context_event_type": "automation_triggered",
+         "context_entity_id": "automation.sun_protection", "context_name": "Sun protection",
+         "context_message": "triggered by numeric state of sun.sun"},
+        {"entity_id": "cover.blind", "state": "open", "when": t + 60, "context_user_id": "abcdef1234567890"},
+        {"entity_id": "cover.blind", "state": "closed", "when": t + 120},
+        {"entity_id": "light.group", "state": "on", "when": t + 180, "context_entity_id": "light.member", "context_state": "on"},
+        {"entity_id": "light.other", "state": "on", "when": t + 240}])
+    r = wb(project, url, "haclient.py", "why", "cover.blind", "--start", "2026-01-01")
+    assert r.stdout.splitlines() == [
+        "2026-01-10 08:00:00  closed  <- automation.sun_protection (Sun protection), triggered by numeric state of sun.sun",
+        "2026-01-10 08:01:00  open  <- user abcdef12 (UI or app)",
+        "2026-01-10 08:02:00  closed  <- no HA context: the device, its integration or a remote"]
+    r = wb(project, url, "haclient.py", "why", "light.group", "--start", "2026-01-01")
+    assert r.stdout.strip() == "2026-01-10 08:03:00  on  <- light.member became on"
+    assert "not in the logbook" in wb(project, url, "haclient.py", "why", "sensor.power", "--start", "2026-01-01").stdout
+
+
+def test_stats_and_history_to_csv(ha, project):
+    data, url = ha
+    ms = int(local(10).timestamp() * 1000)
+    update(data, statistics={"sensor.a": [{"start": ms, "mean": 1.5}], "sensor.b": [{"start": ms, "mean": 2.0}]},
+           history={"switch.pump": [{"state": "on", "last_changed": local(8).isoformat()}]})
+    out = project / "s.csv"
+    r = wb(project, url, "haclient.py", "stats", "sensor.a", "sensor.b", "--period", "hour", "--csv", str(out))
+    assert r.stdout.strip() == f"{out}: 1 rows"
+    assert out.read_text().splitlines() == ["time,sensor.a,sensor.b", f"{local(10).replace(tzinfo=None).isoformat()},1.5,2.0"]
+    r = wb(project, url, "haclient.py", "history", "switch.pump", "--csv", str(out))
+    assert out.read_text().splitlines()[1].endswith(",switch.pump,on")
+
+
+# ---------- who, timeline (mirror only) ----------
+
+def query_project(project):
+    (project / "inventory").mkdir()
+    (project / "inventory" / "entities.tsv").write_text(
+        "entity_id\tname\n" + "".join(f"{e}\tx\n" for e in (
+            "cover.blind", "sun.sun", "input_boolean.holiday", "binary_sensor.rain", "light.hall", "sensor.power")))
+    m = project / "ha"
+    for d in ("automations", "scripts", "scenes", "dashboards"):
+        (m / d).mkdir(parents=True)
+    (m / "automations" / "sun.yaml").write_text(yaml.safe_dump({
+        "alias": "Sun protection", "triggers": [{"trigger": "numeric_state", "entity_id": "sun.sun", "attribute": "elevation", "above": 20},
+                                                {"trigger": "time", "at": "07:30:00"}],
+        "conditions": [{"condition": "state", "entity_id": "input_boolean.holiday", "state": "off"},
+                       {"condition": "time", "weekday": ["mon", "tue"]}],
+        "actions": [{"action": "cover.close_cover", "target": {"entity_id": "cover.blind"}},
+                    {"action": "script.evening"}]}))
+    (m / "automations" / "rain.yaml").write_text(yaml.safe_dump({
+        "alias": "Rain", "triggers": [{"trigger": "state", "entity_id": "binary_sensor.rain", "to": "on"},
+                                      {"trigger": "sun", "event": "sunset", "offset": "-00:30:00"}],
+        "actions": [{"choose": [{"conditions": [{"condition": "template", "value_template": "{{ is_state('light.hall', 'on') }}"}],
+                                 "sequence": [{"action": "cover.open_cover", "target": {"entity_id": "cover.blind"}}]}]}]}))
+    (m / "scripts" / "evening.yaml").write_text(yaml.safe_dump({"sequence": [{"action": "light.turn_on", "entity_id": "light.hall"}]}))
+    (m / "scenes" / "movie.yaml").write_text(yaml.safe_dump({"entities": {"cover.blind": {"state": "closed"}}}))
+    (m / "dashboards" / "home.yaml").write_text(yaml.safe_dump({"views": [{"cards": [{"entity": "cover.blind"}]}]}))
+
+
+def mq(project, *args):
+    return subprocess.run([sys.executable, str(SCRIPTS / "mirror_query.py"), *args], cwd=project, capture_output=True, text=True)
+
+
+def test_who_lists_roles_and_conflicts(project):
+    query_project(project)
+    r = mq(project, "who", "cover.blind")
+    assert r.stdout.splitlines() == [
+        "cover.blind",
+        "  sets     automation.rain, automation.sun, scene.movie",
+        "  shows    dashboard home",
+        "  note     set by 2 automations: check that they do not work against each other"]
+    r = mq(project, "who", "light.hall", "input_boolean.holiday", "script.evening")
+    assert "light.hall\n  reads    automation.rain\n  sets     script.evening" in r.stdout
+    assert "input_boolean.holiday\n  reads    automation.sun" in r.stdout
+    assert "script.evening\n  runs     automation.sun" in r.stdout
+    assert "light.turn_on" not in r.stdout  # a service, not an entity
+    assert mq(project, "who", "cover.*", "--conflicts").stdout.strip() == \
+        "cover.blind: set by 2 automations: automation.rain, automation.sun"
+    assert "Not used anywhere" in mq(project, "who", "sensor.power").stdout
+
+
+def test_timeline_orders_times_and_sun(project):
+    query_project(project)
+    assert mq(project, "timeline").stdout.splitlines() == [
+        "Fixed times", "  07:30  automation.sun  Sun protection  [only mon,tue]",
+        "Sun", "  sunset -00:30:00  automation.rain  Rain"]

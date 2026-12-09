@@ -5,7 +5,7 @@
 data.json keys: automations {id: config}, scripts {id: config}, dashboards {url_path: config},
 helpers {type: [items]}, entities [{entity_id, ...}], areas [...], devices [...], states {...},
 fail {tool: "error text"}  (that tool answers with isError), empty [domain...] (ha_search returns nothing),
-statistics {entity: [{start: ms, mean: ...}]}, history {entity: [{state, last_changed}]}, summaries {entity: {...}}.
+statistics {entity: [{start: ms, mean: ...}]}, logbook [{entity_id, state, when, context_...}], history {entity: [{state, last_changed}]}, summaries {entity: {...}}.
 """
 
 import json
@@ -67,6 +67,8 @@ def tool(name: str, a: dict, d: dict):
                                     "unique_id": e["entity_id"]} for e in ents if e["entity_id"] in a["entity_id"]]}, None
     if name == "ha_get_device":
         return {"devices": d.get("devices", []), "has_more": False}, None
+    if name == "ha_call_service" and a.get("ws_command") == "logbook/get_events":
+        return {"result": [x for x in d.get("logbook", []) if x.get("entity_id") in a["data"]["entity_ids"]]}, None
     if name == "ha_call_service" and a.get("ws_command") == "config/entity_registry/list":
         return {"result": d.get("registry", [])}, None
     if name == "ha_config_get_label":

@@ -24,6 +24,7 @@ Prints the path of the PNG. Output folder: screenshot_dir, HA_SCREENSHOT_DIR or 
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -67,6 +68,9 @@ def token(cfg: wbconfig.Config | None) -> str:
     sys.exit(f"No token: set HA_TOKEN or HA_TOKEN_FILE, create keychain item '{service}', or set HA_TOKEN_OP.")
 
 
+SIZES = {"phone": 390, "tablet": 820, "desktop": 1400}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Screenshot of an HA dashboard")
     ap.add_argument("url_path", help="dashboard URL path, e.g. dashboard-garden")
@@ -81,16 +85,21 @@ def main() -> None:
     ap.add_argument("--click", default="", help="tap after load: x,y in CSS pixels or a selector (pierces shadow DOM)")
     ap.add_argument("--element", default="", help="capture only this element: selector, first match")
     ap.add_argument("--locale", default=None, help="browser locale, e.g. de-DE (default: system)")
+    ap.add_argument("--sizes", default="", help="several sizes side by side in one PNG, e.g. phone,tablet,desktop "
+                    f"({', '.join(SIZES)})")
     args = ap.parse_args()
     cfg = wbconfig.load(required=False)
-    scale = args.scale or (2 if args.mobile else 1)
+    sizes = [s.strip() for s in args.sizes.split(",") if s.strip()]
+    if any(s not in SIZES for s in sizes):
+        sys.exit(f"--sizes: use {', '.join(SIZES)}")
+    scale = args.scale or (1 if sizes else 2 if args.mobile else 1)
 
     base = (os.environ.get("HA_URL") or (cfg.ha_url if cfg else None) or "http://homeassistant.local:8123").rstrip("/")
     width, height = (390, args.height) if args.mobile else (args.width, args.height)
     out_dir = Path(os.environ.get("HA_SCREENSHOT_DIR") or (cfg and cfg.screenshot_dir)
                    or Path.home() / ".cache" / "ha-workbench" / "screenshots").expanduser()
     out_dir.mkdir(parents=True, exist_ok=True)
-    parts = [args.url_path, args.view, args.hash, str(width), "dark" if args.dark else "",
+    parts = [args.url_path, args.view, args.hash, "-".join(sizes) or str(width), "dark" if args.dark else "",
              f"x{scale:g}" if args.scale else "", "click" if args.click else "",
              re.sub(r"[^a-z0-9]+", "-", args.element.lower()).strip("-")[:40]]
     out = out_dir / ("-".join(p for p in parts if p) + ".png")
@@ -105,39 +114,61 @@ def main() -> None:
                 browser = p.chromium.launch(headless=True)
             except PlaywrightError:
                 sys.exit("No browser: install Google Chrome, or run `uv run --with playwright playwright install chromium`.")
-        ctx_args = {"viewport": {"width": width, "height": height}, "device_scale_factor": scale,
-                    "color_scheme": "dark" if args.dark else "light"}
-        if args.locale:
-            ctx_args["locale"] = args.locale
-        ctx = browser.new_context(**ctx_args)
-        ctx.add_init_script(f"localStorage.setItem('hassTokens', {json.dumps(json.dumps(tokens))});")
-        page = ctx.new_page()
-        page.goto(f"{base}/{args.url_path}/{args.view}".rstrip("/") + (f"#{args.hash}" if args.hash else ""),
-                  wait_until="networkidle")
-        if "/auth/authorize" in page.url:
-            browser.close()
-            sys.exit("Sign-in failed: HA shows the login page. Check the token.")
-        if args.hash:
-            # Without a view HA redirects to the first view and drops the hash.
-            page.wait_for_timeout(1500)
-            page.evaluate("h => { if (location.hash !== '#' + h) { location.hash = h; } "
-                          "window.dispatchEvent(new CustomEvent('location-changed')); }", args.hash)
-        page.wait_for_timeout(int(args.wait * 1000))
-        if args.click:
-            m = re.fullmatch(r"\s*(\d+)\s*,\s*(\d+)\s*", args.click)
-            if m:
-                page.mouse.click(int(m.group(1)), int(m.group(2)))
-            else:
-                page.locator(args.click).first.click()
-            page.wait_for_timeout(2500)
-        if args.element:
-            try:
-                page.locator(args.element).first.screenshot(path=str(out), timeout=10000)
-            except PlaywrightTimeout:
+        def capture(w: int, target: Path) -> None:
+            ctx_args = {"viewport": {"width": w, "height": height}, "device_scale_factor": scale,
+                        "color_scheme": "dark" if args.dark else "light"}
+            if args.locale:
+                ctx_args["locale"] = args.locale
+            ctx = browser.new_context(**ctx_args)
+            ctx.add_init_script(f"localStorage.setItem('hassTokens', {json.dumps(json.dumps(tokens))});")
+            page = ctx.new_page()
+            page.goto(f"{base}/{args.url_path}/{args.view}".rstrip("/") + (f"#{args.hash}" if args.hash else ""),
+                      wait_until="networkidle")
+            if "/auth/authorize" in page.url:
                 browser.close()
-                sys.exit(f"Element {args.element!r} not found or not visible.")
+                sys.exit("Sign-in failed: HA shows the login page. Check the token.")
+            if args.hash:
+                # Without a view HA redirects to the first view and drops the hash.
+                page.wait_for_timeout(1500)
+                page.evaluate("h => { if (location.hash !== '#' + h) { location.hash = h; } "
+                              "window.dispatchEvent(new CustomEvent('location-changed')); }", args.hash)
+            page.wait_for_timeout(int(args.wait * 1000))
+            if args.click:
+                m = re.fullmatch(r"\s*(\d+)\s*,\s*(\d+)\s*", args.click)
+                if m:
+                    page.mouse.click(int(m.group(1)), int(m.group(2)))
+                else:
+                    page.locator(args.click).first.click()
+                page.wait_for_timeout(2500)
+            if args.element:
+                try:
+                    page.locator(args.element).first.screenshot(path=str(target), timeout=10000)
+                except PlaywrightTimeout:
+                    browser.close()
+                    sys.exit(f"Element {args.element!r} not found or not visible.")
+            else:
+                page.screenshot(path=str(target))
+            ctx.close()
+
+        if not sizes:
+            capture(width, out)
         else:
-            page.screenshot(path=str(out))
+            # One PNG per size, then a page that shows them side by side, captured once more.
+            shots = []
+            for s in sizes:
+                part = out.with_name(out.stem + f".{s}.png")
+                capture(SIZES[s], part)
+                shots.append((s, SIZES[s], part))
+            bg = "#111" if args.dark else "#f2f2f2"
+            cells = "".join(f'<figure><figcaption>{s} {w}px</figcaption><img src="data:image/png;base64,'
+                            f'{base64.b64encode(p.read_bytes()).decode()}" style="width:{w}px"></figure>' for s, w, p in shots)
+            sheet = browser.new_context(viewport={"width": sum(w for _, w, _ in shots) + 40 * len(shots), "height": 400})
+            page = sheet.new_page()
+            page.set_content(f"<html><body style='margin:0;display:flex;gap:40px;align-items:flex-start;background:{bg};"
+                             f"font:16px sans-serif;color:#888'>{cells}</body></html>")
+            page.screenshot(path=str(out), full_page=True)
+            for *_, p in shots:
+                p.unlink()
         browser.close()
     print(out)
 

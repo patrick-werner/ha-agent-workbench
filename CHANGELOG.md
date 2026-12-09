@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `ha-wb why <entity>`: state changes with their cause from HA's logbook (automation and trigger, user, other
+  entity, or none: the device itself).
+- `ha-wb who <entity|pattern> [--conflicts]`: who triggers on, reads, sets, runs or shows an entity, and entities
+  set by more than one automation; read from the mirror, no MCP call.
+- `ha-wb timeline`: time and sun triggers of all automations in order of the day, from the mirror.
+- `ha-wb screenshot --sizes phone,tablet,desktop`: several widths side by side in one PNG.
+- `--csv <file>` for `ha-wb stats` and `ha-wb history`.
 - `ha-wb changes [--since 7d]`: what changed in HA, one line per mirror commit with the objects it touched,
   plus pulls not committed yet.
 - `auto_commit = true`: `ha-wb note log` commits changelog, mirror and inventory (nothing else), the entry
