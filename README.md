@@ -52,7 +52,8 @@ flowchart TB
 
 ## Quick start
 
-1. Connect [ha-mcp](https://github.com/homeassistant-ai/ha-mcp) to Claude Code or Codex over HTTP.
+1. Connect [ha-mcp](https://github.com/homeassistant-ai/ha-mcp) to Claude Code or Codex over HTTP, under the
+   name `home-assistant` (see [Connect ha-mcp](#connect-ha-mcp)).
 2. Install the plugin:
 
    ```text
@@ -70,6 +71,29 @@ flowchart TB
    AGENTS.md, and pulls the inventory and the mirror. `ha-wb doctor` tells you what is missing.
 
 Codex users: open `/hooks` once and trust the plugin's hooks; see [Codex notes](#codex-notes).
+
+### Connect ha-mcp
+
+1. Install ha-mcp in Home Assistant, as integration or app (add-on); its
+   [README](https://github.com/homeassistant-ai/ha-mcp) has the options. It shows you the server URL, for
+   example `http://homeassistant.local:9584/private_<secret>`.
+2. Register it under the name `home-assistant`. The URL contains a secret, so keep it in your user config, never
+   in a project `.mcp.json` that may end up in git:
+
+   ```text
+   # Claude Code (stored in ~/.claude.json)
+   claude mcp add --transport http --scope user home-assistant "http://homeassistant.local:9584/private_<secret>"
+
+   # Codex (stored in ~/.codex/config.toml)
+   codex mcp add home-assistant --url "http://homeassistant.local:9584/private_<secret>"
+   ```
+
+3. Restart the agent and check that the `ha_*` tools show up (`/mcp` in Claude Code). After the plugin is
+   installed, `ha-wb doctor` tests the connection.
+
+`ha-wb` reads the same URL from those files, so it never lands in your folder. A stdio setup (`uvx ha-mcp`) has
+no URL and does not work. Under another server name, set `server_name` in `.ha-workbench.toml`, or export
+`HA_MCP_URL`.
 
 ## What you can ask
 
