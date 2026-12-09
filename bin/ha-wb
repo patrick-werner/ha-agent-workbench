@@ -24,6 +24,7 @@ case "$cmd" in
   screenshot)        need_uv screenshot; exec uv run --quiet --script "$scripts/screenshot.py" "$@" ;;
   approve)           exec python3 "$scripts/guard.py" approve "$@" ;;
   init)              exec python3 "$scripts/init.py" "$@" ;;
+  doctor)            exec python3 "$scripts/doctor.py" "$@" ;;
   help|-h|--help)
     cat <<'USAGE'
 ha-wb <command> [args]
@@ -40,6 +41,7 @@ ha-wb <command> [args]
                                           PNG of a dashboard, prints the path
   approve ID...                           allow one guarded call (Codex)
   init                                    set up the current folder as a workbench project
+  doctor                                  check prerequisites, connection and setup
 USAGE
     ;;
   *) echo "ha-wb: unknown command '$cmd' (see ha-wb help)" >&2; exit 2 ;;

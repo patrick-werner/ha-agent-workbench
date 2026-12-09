@@ -1,0 +1,13 @@
+name: Feature request
+description: An idea for the workbench
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do with your Home Assistant and the agent?
+    validations: {required: true}
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could the workbench help?

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0 (2026-12-09)
+
+- Guard through the mirror: starting a script or triggering an automation asks for approval when the
+  mirrored object, or a script it calls, switches a guarded entity.
+- `ha-wb doctor`: checks Python, uv, git, config, the ha-mcp connection and tools, inventory and mirror,
+  whether the plugin is enabled, and the screenshot token. Prints no secrets.
+- Settings `done_marker` (word in ticked backlog items) and `no_area_name` (inventory id for entities
+  without an area).
+- Tests for mirror, inventory, notes and doctor against a fake ha-mcp server; CI on Linux and macOS with
+  Python 3.11 to 3.13.
+- SECURITY.md with private vulnerability reporting, CONTRIBUTING.md, issue templates.
+
 ## 0.1.0 (2026-12-09)
 
 - First version, extracted from a private Home Assistant workbench: inventory, read-only mirror,

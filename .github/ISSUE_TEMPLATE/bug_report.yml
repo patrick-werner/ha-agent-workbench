@@ -1,0 +1,30 @@
+name: Bug report
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Never paste your ha-mcp URL, tokens or data from your home. For a way around the guard hooks, use private vulnerability reporting instead (see SECURITY.md)."
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      options: [Claude Code, Codex, both]
+    validations: {required: true}
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: ha-workbench, agent, ha-mcp, Home Assistant, Python (`ha-wb doctor` shows most of them)
+    validations: {required: true}
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the command or tool call and the output. Replace real names with examples.
+    validations: {required: true}
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `ha-wb doctor`
+      render: text

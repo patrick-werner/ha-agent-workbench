@@ -11,6 +11,7 @@ and change journal. Nothing in it is written to HA directly; changes go through 
 The `ha-wb` command lives in this plugin's `bin/` folder. Claude Code puts it on PATH. Elsewhere call
 it by its full path: two folders up from this SKILL.md, then `bin/ha-wb`. `ha-wb help` lists commands.
 Settings come from `.ha-workbench.toml` in the project root; folder names below are the defaults.
+If something does not work (no connection, missing tools, hooks silent), run `ha-wb doctor`.
 
 ## 1. Read locally first
 

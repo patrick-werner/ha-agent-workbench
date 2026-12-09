@@ -11,7 +11,7 @@ A plugin for Claude Code and Codex: skills, guard hooks and a CLI for running Ho
 | `bin/ha-wb` | CLI entry point, dispatches to `scripts/` |
 | `scripts/` | Python, standard library only except `mirror.py` (PyYAML) and `screenshot.py` (Playwright), run via uv |
 | `templates/` | files `ha-wb init` copies into a user's project, config and permission snippets |
-| `tests/` | pytest, hooks end to end |
+| `tests/` | pytest: `test_guard.py` hooks end to end, `test_tools.py` mirror/inventory/notes/doctor against `fake_mcp.py` |
 | `tools/privacy_check.py` | blocks secrets and personal data, pre-commit and CI |
 
 Rules:
@@ -24,5 +24,6 @@ Rules:
 - Hooks act only where `.ha-workbench.toml` exists, and must never crash: on bad input they stay silent.
 - Every ha-mcp tool name and parameter is used in `scripts/` only; keep it that way so an ha-mcp change
   touches one place.
-- Change hook behaviour only with a test in `tests/test_guard.py`.
+- Change hook behaviour only with a test in `tests/test_guard.py`; mirror, inventory and notes only with a test in
+  `tests/test_tools.py`. Run `uv run --with pytest --with pyyaml pytest -q tests`.
 - Bump `version` in both manifests for a release and add a line to CHANGELOG.md.

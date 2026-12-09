@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 `ha-wb` is in this plugin's `bin/` folder (on PATH in Claude Code; else two folders up from this file).
 
-1. Prerequisites; report what is missing:
+1. Prerequisites; report what is missing (after step 2, `ha-wb doctor` checks all of this at once):
    - ha-mcp is connected: its tools (`ha_get_state`, ...) are available. If not, point to
      https://github.com/homeassistant-ai/ha-mcp and stop.
    - `python3` 3.11 or newer on PATH (the hooks switch off with older versions); ha-mcp reachable over

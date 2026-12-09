@@ -15,6 +15,8 @@
 # changelog = "changelog.md"
 # backlog = "backlog.md"
 # done_retention_days = 7
+# done_marker = "done"          # ticked items end with "(done YYYY-MM-DD)"; set your own word, e.g. "erledigt"
+# no_area_name = "_no_area"     # area_id used in the inventory for entities without an area
 
 # What `ha-wb mirror` pulls. Also available: "bubble" (Bubble Card modules).
 # "yaml" needs ha-mcp's file tools enabled.

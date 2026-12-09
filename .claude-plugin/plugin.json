@@ -1,6 +1,6 @@
 {
   "name": "ha-workbench",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Workbench for running Home Assistant through the ha-mcp server: local inventory and read-only mirror in git, change journal, token-saving CLI, dashboard screenshots, and guard hooks for locks, alarms and generated files.",
   "author": {
     "name": "Patrick Werner"

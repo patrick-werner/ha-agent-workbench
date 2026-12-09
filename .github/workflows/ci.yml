@@ -1,14 +1,22 @@
 name: ci
 on: [push, pull_request]
 jobs:
-  test:
+  privacy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: python3 tools/privacy_check.py
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.11", "3.12", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - name: Privacy check
-        run: python3 tools/privacy_check.py
       - name: Tests
-        run: uv run --with pytest --python 3.12 pytest -q tests
+        run: uv run --with pytest --with pyyaml --python ${{ matrix.python }} pytest -q tests
       - name: Byte-compile scripts
-        run: uv run --with pyyaml --with playwright --python 3.12 python -m py_compile scripts/*.py tools/*.py
+        run: uv run --with pyyaml --with playwright --python ${{ matrix.python }} python -m py_compile scripts/*.py tools/*.py

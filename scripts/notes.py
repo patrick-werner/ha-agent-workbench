@@ -23,7 +23,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import wbconfig  # noqa: E402
 
-TICKED = re.compile(r"^- \[x\] .*\(done (\d{4}-\d{2}-\d{2})\)$")
 
 
 def item(text: str, mark: str = "") -> list[str]:
@@ -81,7 +80,7 @@ def todo(path: Path, name: str, text: str) -> None:
     print(f"{path.name}, {lines[start]}: {entry[0][:100]}")
 
 
-def done(path: Path, start: str, text: str | None, today: str, keep_days: int) -> None:
+def done(path: Path, start: str, text: str | None, today: str, keep_days: int, marker: str = "done") -> None:
     lines = read(path, "Backlog")
     start = start.removeprefix("- [ ] ").lstrip("*")
     hits = [n for n, z in enumerate(lines) if z.startswith("- [ ] ") and z[6:].lstrip("*").startswith(start)]
@@ -91,10 +90,11 @@ def done(path: Path, start: str, text: str | None, today: str, keep_days: int) -
     new = item(text, "[x] ") if text else [lines[n].replace("- [ ] ", "- [x] ", 1)]
     if len(new) != 1:
         sys.exit("Aborted: a backlog item is a single line.")
-    lines[n] = f"{new[0]} (done {today})"
+    lines[n] = f"{new[0]} ({marker} {today})"
     print(f"{path.name}: {lines[n][:100]}")
     limit = (dt.date.fromisoformat(today) - dt.timedelta(days=keep_days)).isoformat()
-    old = [z for z in lines if (m := TICKED.match(z)) and m.group(1) <= limit]
+    ticked = re.compile(r"^- \[x\] .*\(" + re.escape(marker) + r" (\d{4}-\d{2}-\d{2})\)$")
+    old = [z for z in lines if (m := ticked.match(z)) and m.group(1) <= limit]
     for z in old:
         print(f"  removed, older than {keep_days} days: {z[:90]}")
     write(path, [z for z in lines if z not in old])
@@ -119,7 +119,7 @@ def main() -> None:
     elif a.cmd == "todo":
         todo(cfg.backlog_path, a.section, a.text)
     else:
-        done(cfg.backlog_path, a.start, a.text, a.date, cfg.done_retention_days)
+        done(cfg.backlog_path, a.start, a.text, a.date, cfg.done_retention_days, cfg.done_marker)
 
 
 if __name__ == "__main__":

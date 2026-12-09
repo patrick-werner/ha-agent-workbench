@@ -67,7 +67,7 @@ flowchart TB
 
 3. In an empty folder (or your existing HA notes repo) run the setup skill: `/ha-workbench:ha-setup` in
    Claude Code, `$ha-setup` in Codex. It checks the prerequisites, creates the config, changelog and
-   AGENTS.md, and pulls the inventory and the mirror.
+   AGENTS.md, and pulls the inventory and the mirror. `ha-wb doctor` tells you what is missing.
 
 Codex users: open `/hooks` once and trust the plugin's hooks; see [Codex notes](#codex-notes).
 
@@ -127,8 +127,13 @@ class `garage`, `gate` or `door` (from the inventory), also when a cover call ta
 floor or label; your own glob patterns; scripts and automations that are run right away (`run`,
 `run_sequence`, `run_actions`); calls through ha-mcp's tool-search proxy; ha-mcp custom tools (code mode).
 
-Limits: a script or automation that HA runs later is not checked when it is defined, and the guard sees
-only what the tool input names, so an entity reached indirectly (a script calling a script) passes.
+**Through the mirror:** when the agent starts a script or triggers an automation, the guard reads that
+object in the local mirror, follows the scripts it calls, and asks if any of them switches a guarded
+entity. No other tool can do this, because no other tool has the mirror.
+
+Limits: a script or automation that HA runs later on its own (a trigger, a schedule) is not checked; the
+guard reads the mirror as it is, so pull it after changes; a script that only *checks* a lock's state still
+counts as touching the lock.
 </details>
 
 ## Commands
@@ -143,6 +148,7 @@ only what the tool input names, so an entity reached indirectly (a script callin
 | `ha-wb screenshot <url_path> [--view v] [--mobile] [--dark] [--element sel]` | PNG of a dashboard |
 | `ha-wb approve <keys>` | allow one guarded call (Codex) |
 | `ha-wb init` | set up the current folder |
+| `ha-wb doctor` | check Python, uv, the ha-mcp connection, the setup and the plugin |
 
 Skills: `ha-workbench` (the working method, loaded automatically), `ha-setup`, `ha-mirror`, `ha-inventory`.
 Settings: [templates/ha-workbench.toml](templates/ha-workbench.toml). Recommended Claude Code permissions:

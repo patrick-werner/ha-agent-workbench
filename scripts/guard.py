@@ -404,6 +404,54 @@ def guarded(ctx: Ctx, inp: dict) -> list[str]:
     return sorted(hits)
 
 
+RUNS_SCRIPT = {"turn_on", "toggle"}
+RUNS_AUTOMATION = {"trigger"}
+MAX_DEPTH = 5
+
+
+def started_objects(inp: dict, tool: str) -> set[str]:
+    """Scripts and automations this call runs: script.x / automation.x targets, `script.<name>` as a
+    service, or run parameters of ha_config_set_script / ha_config_set_automation."""
+    refs = set()
+    domain, service = text(inp.get("domain")).lower(), text(inp.get("service")).lower()
+    ids = {e for e in entity_ids({k: v for k, v in inp.items() if k not in ("domain", "service")})
+           if e.startswith(("script.", "automation."))}
+    if tool in ("ha_call_service", "ha_bulk_control"):
+        if domain == "script" and service and service not in RUNS_SCRIPT | {"turn_off", "reload"}:
+            refs.add(f"script.{service}")
+        elif domain == "script" and service in RUNS_SCRIPT or domain == "automation" and service in RUNS_AUTOMATION:
+            refs |= ids
+        elif tool == "ha_bulk_control":
+            refs |= {e for e in ids if e.startswith("script.")}
+    else:  # set_script / set_automation with a run parameter
+        kind = "script" if tool.endswith("script") else "automation"
+        ident = text(inp.get("entity_id")) or text(inp.get("identifier")) or text(inp.get(f"{kind}_id"))
+        if ident:
+            refs.add(ident if ident.startswith(kind + ".") else f"{kind}.{ident}")
+    return refs
+
+
+def guarded_via_mirror(ctx: Ctx, refs: set[str]) -> list[str]:
+    """Guarded keys inside the mirrored scripts and automations a call starts, following script calls."""
+    hits: set[str] = set()
+    seen: set[str] = set()
+    todo = [(r, 0) for r in refs]
+    while todo:
+        ref, depth = todo.pop()
+        if ref in seen or depth > MAX_DEPTH:
+            continue
+        seen.add(ref)
+        kind, _, name = ref.partition(".")
+        f = ctx.cfg.mirror_path / f"{kind}s" / f"{name}.yaml"
+        try:
+            body = f.read_text()
+        except OSError:
+            continue
+        hits |= set(guarded(ctx, {"mirror": body}))
+        todo += [(e, depth + 1) for e in entity_ids(body) if e.startswith("script.") and e != ref]
+    return sorted(hits)
+
+
 def needs_approval(ctx: Ctx, keys: list[str], why: str) -> None:
     """Claude Code: ask. Codex: allow if every key has a fresh approval (consumed), else deny with instructions."""
     if not ctx.codex:
@@ -432,8 +480,13 @@ def pre(ctx: Ctx) -> None:
         if tool in ("ha_call_service", "ha_bulk_control") or (
                 re.fullmatch(r"ha_config_set_(script|automation)", tool) and any(inp.get(k) for k in RUN_KEYS)):
             keys = guarded(ctx, inp)
-            if keys:
-                needs_approval(ctx, keys, "Locks, alarms, valves, sirens, garage doors and gates only on explicit request")
+            refs = started_objects(inp, tool)
+            indirect = [k for k in guarded_via_mirror(ctx, refs) if k not in keys]
+            why = "Locks, alarms, valves, sirens, garage doors and gates only on explicit request"
+            if indirect:
+                why += f" (reached through {', '.join(sorted(refs))})"
+            if keys or indirect:
+                needs_approval(ctx, sorted(set(keys) | set(indirect)), why)
         elif tool == "ha_manage_backup":
             action = text(inp.get("action"))
             if action in ctx.cfg.confirm_backup_actions:

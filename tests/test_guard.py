@@ -333,3 +333,48 @@ def test_pre_hook_is_wired_for_every_guarded_tool(tool):
 def test_pre_hook_skips_read_tools():
     assert not matches("PreToolUse", "mcp__home-assistant__ha_get_state")
     assert not matches("PreToolUse", "mcp__home-assistant__ha_config_get_script")
+
+
+# ---------- guard through the mirror ----------
+
+def mirror_file(project, rel, body):
+    p = project / "ha" / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(body)
+
+
+@pytest.mark.parametrize("inp", [
+    {"domain": "script", "service": "turn_on", "entity_id": "script.open_garage"},
+    {"domain": "script", "service": "open_garage"},
+    {"domain": "automation", "service": "trigger", "entity_id": "automation.morning"},
+    {"domain": "script", "service": "turn_on", "entity_id": "script.wrapper"},
+])
+def test_scripts_and_automations_that_switch_guarded_entities_ask(project, inp):
+    mirror_file(project, "scripts/open_garage.yaml", "sequence:\n- action: cover.open_cover\n  target:\n    entity_id: cover.garage\n")
+    mirror_file(project, "scripts/wrapper.yaml", "sequence:\n- action: script.open_garage\n")
+    mirror_file(project, "automations/morning.yaml", "actions:\n- action: lock.unlock\n  target:\n    entity_id: lock.front_door\n")
+    out = run("pre", project, tool_name="mcp__home-assistant__ha_call_service", tool_input=inp)
+    assert decision(out) == "ask"
+    assert "reached through" in out["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_harmless_script_and_automation_enable_pass(project):
+    mirror_file(project, "scripts/lights.yaml", "sequence:\n- action: light.turn_on\n  target:\n    entity_id: light.hall\n")
+    mirror_file(project, "automations/morning.yaml", "actions:\n- action: lock.unlock\n")
+    for inp in ({"domain": "script", "service": "turn_on", "entity_id": "script.lights"},
+                {"domain": "automation", "service": "turn_on", "entity_id": "automation.morning"}):
+        assert run("pre", project, tool_name="mcp__home-assistant__ha_call_service", tool_input=inp) is None
+
+
+def test_run_existing_automation_through_set_tool(project):
+    mirror_file(project, "automations/morning.yaml", "actions:\n- action: siren.turn_on\n")
+    out = run("pre", project, tool_name="mcp__home-assistant__ha_config_set_automation",
+              tool_input={"entity_id": "automation.morning", "run_actions": True})
+    assert decision(out) == "ask"
+
+
+def test_script_cycles_terminate(project):
+    mirror_file(project, "scripts/a.yaml", "sequence:\n- action: script.b\n")
+    mirror_file(project, "scripts/b.yaml", "sequence:\n- action: script.a\n")
+    assert run("pre", project, tool_name="mcp__home-assistant__ha_call_service",
+               tool_input={"domain": "script", "service": "a"}) is None
