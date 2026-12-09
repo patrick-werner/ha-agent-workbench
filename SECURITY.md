@@ -15,5 +15,5 @@ You can expect a first answer within a week. Fixed versions are announced in the
 ## Scope and known limits
 
 The guards are a safety net for an AI agent, not an access control system: they see only what a tool
-call names, and the agent runs with your permissions. Known limits are listed in the README under
-"What exactly is guarded, and the limits". Reports that extend those limits are welcome too.
+call names, and the agent runs with your permissions. Known limits are listed in
+[docs/safety.md](docs/safety.md). Reports that extend those limits are welcome too.
