@@ -25,6 +25,7 @@ case "$cmd" in
   approve)           exec python3 "$scripts/guard.py" approve "$@" ;;
   init)              exec python3 "$scripts/init.py" "$@" ;;
   doctor)            exec python3 "$scripts/doctor.py" "$@" ;;
+  dev-sync)          exec python3 "$scripts/dev_sync.py" "$@" ;;
   help|-h|--help)
     cat <<'USAGE'
 ha-wb <command> [args]
@@ -42,6 +43,7 @@ ha-wb <command> [args]
   approve ID...                           allow one guarded call (Codex)
   init                                    set up the current folder as a workbench project
   doctor                                  check prerequisites, connection and setup
+  dev-sync                                refresh Codex's copy after editing a local checkout
 USAGE
     ;;
   *) echo "ha-wb: unknown command '$cmd' (see ha-wb help)" >&2; exit 2 ;;

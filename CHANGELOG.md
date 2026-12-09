@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `ha-wb dev-sync`: refresh Codex's copy of the plugin after editing a local checkout.
+
 ## 0.2.0 (2026-12-09)
 
 - Renamed from ha-workbench to **ha-agent-workbench**; install as `ha-agent-workbench@ha-agent-workbench`.

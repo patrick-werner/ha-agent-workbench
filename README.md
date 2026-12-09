@@ -205,4 +205,9 @@ claude plugin validate .
 claude --plugin-dir .          # try it in a session
 ```
 
+To use your checkout in daily work, install it from the local folder:
+`/plugin marketplace add ~/path/to/ha-agent-workbench` in Claude Code (edits apply in new sessions or after
+`/reload-plugins`), `codex plugin marketplace add ~/path/to/ha-agent-workbench` in Codex. Codex works on a
+copy; refresh it after edits with `ha-wb dev-sync`.
+
 See [AGENTS.md](AGENTS.md) for conventions. MIT licensed.
