@@ -8,6 +8,7 @@ fail {tool: "error text"}  (that tool answers with isError), empty [domain...] (
 """
 
 import json
+import socketserver
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -103,4 +104,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-HTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+class Server(HTTPServer):
+    def server_bind(self):
+        # HTTPServer looks up the host name here (socket.getfqdn), which takes seconds on some CI machines.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
+
+
+Server(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()

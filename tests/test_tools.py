@@ -43,12 +43,15 @@ def ha(tmp_path):
     data.write_text(json.dumps(DATA))
     port = free_port()
     srv = subprocess.Popen([sys.executable, str(ROOT / "tests" / "fake_mcp.py"), str(port), str(data)])
-    for _ in range(50):
+    for _ in range(200):
         try:
             socket.create_connection(("127.0.0.1", port), timeout=0.1).close()
             break
         except OSError:
             time.sleep(0.05)
+    else:
+        srv.terminate()
+        pytest.fail("fake ha-mcp server did not start")
     yield data, f"http://127.0.0.1:{port}/mcp"
     srv.terminate()
 
