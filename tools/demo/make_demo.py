@@ -30,8 +30,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WB = str(ROOT / "bin" / "ha-wb")
-DAY = dt.date(2026, 12, 8)
-WIDTH = 1240  # "yesterday" in the story
+DAY = dt.date(2026, 12, 8)  # "yesterday" in the story
+WIDTH = 1240  # still image (2x)
+GIF_WIDTH = 900  # GitHub shows the README about 830 px wide
 
 
 def at(day_offset: int, h: int, m: int = 0) -> dt.datetime:
@@ -197,7 +198,7 @@ def transcript(d: Demo) -> list[dict]:
 CSS = """
 body { margin: 0; background: transparent; }
 .win { width: %(w)spx; background: #1f2227; border-radius: 14px; overflow: hidden;
-       font: 15.5px/1.5 'SF Mono', Menlo, Consolas, monospace; color: #d7dae0; box-shadow: 0 8px 30px #0003; }
+       font: %(fs)spx/1.45 'SF Mono', Menlo, Consolas, monospace; color: #d7dae0; box-shadow: 0 8px 30px #0003; }
 .bar { background: #2c3038; padding: 12px 18px; color: #9aa3b2; display: flex; gap: 8px; align-items: center; }
 .dot { width: 13px; height: 13px; border-radius: 50%%; display: inline-block; }
 .body { padding: 18px 22px 22px; min-height: %(h)spx; }
@@ -244,7 +245,7 @@ def scene_html(sc: dict, typed: int | None = None, show_out: bool = True) -> str
 
 def page(body: str, width: int, min_h: int) -> str:
     dots = "".join(f'<span class="dot" style="background:{c}"></span>' for c in ("#ee6a5f", "#f5be4f", "#62c554"))
-    return (f"<html><head><style>{CSS % {'w': width, 'h': min_h}}</style></head><body><div class='win'>"
+    return (f"<html><head><style>{CSS % {'w': width, 'h': min_h, 'fs': 15.5 if width > 1000 else 16}}</style></head><body><div class='win'>"
             f"<div class='bar'>{dots}<span style='margin-left:10px'>ha-agent-workbench · example session "
             f"(demo data)</span></div><div class='body'>{body}</div></div></body></html>")
 
@@ -268,18 +269,18 @@ def render(scenes: list[dict], out_png: Path, out_gif: Path) -> None:
         pg.locator(".win").screenshot(path=str(out_png), omit_background=True)
 
         # GIF: one scene per screen, the command typed, then its output.
-        pg = browser.new_page(viewport={"width": WIDTH, "height": 600}, device_scale_factor=1)
+        pg = browser.new_page(viewport={"width": GIF_WIDTH, "height": 600}, device_scale_factor=1)
         frames: list[tuple[bytes, int]] = []
 
         def shot(body: str, ms: int) -> None:
-            pg.set_content(page(body, WIDTH, 470))
+            pg.set_content(page(body, GIF_WIDTH, 560))
             frames.append((pg.locator(".win").screenshot(), ms))
 
         for sc in scenes:
             if "cmd" in sc:
                 n = len(sc["cmd"])
                 for k in (n // 3, 2 * n // 3):
-                    shot(scene_html(sc, typed=k), 120)
+                    shot(scene_html(sc, typed=k, show_out=False), 120)
                 shot(scene_html(sc, show_out=False), 500)
             shot(scene_html(sc), 4200 if len(sc.get("out", "")) > 300 or "hook" in sc else 3200)
         browser.close()
