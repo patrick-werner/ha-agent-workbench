@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `ha-wb logs [--since 24h] [--errors]`: HA's errors and warnings (system log) grouped by integration, with
+  counts and the last and first time, one line per distinct message plus the last line of its traceback.
+  Entries logged by a platform or helper go to the integration their message names; custom integrations are marked.
 - `ha-wb outline <dashboard> [--view V] [--part P]`: views, sections and cards one line each with their path,
   type, title and entities, from the mirror; `--part views.0.sections.1.cards.2` prints only that part as YAML.
   An agent reads a large dashboard's structure (about a sixth of its size) and then only the card it needs.

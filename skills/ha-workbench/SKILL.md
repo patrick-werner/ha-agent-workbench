@@ -34,6 +34,9 @@ If something does not work (no connection, missing tools, hooks silent), run `ha
 - Why an automation or script did (not) do its job: `ha-wb trace <automation|script> [--max 10]`, one line per
   stored run: trigger, the condition it stopped at, the actions that ran, errors. `--run <id>` shows one run
   step by step. Use it instead of `ha_get_automation_traces`, whose answers are large.
+- What is failing: `ha-wb logs [--since 24h] [--errors]`, HA's errors and warnings grouped by integration with
+  counts and times, one line per distinct message. Use it before `ha_get_logs`; read one entry in full with
+  `ha_get_logs(source="system", search=..., compact=False, limit=1)` only when the line is not enough.
 - Why an entity changed: `ha-wb why <entity>... [--start 24h]`, each change with its cause from the logbook
   (automation and trigger, user, other entity; none means the device, its integration or a remote). Numeric
   sensors are not in the logbook: use `history`.

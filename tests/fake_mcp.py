@@ -10,7 +10,8 @@ fail {tool: "error text"}  (that tool answers with isError), empty [domain...] (
 statistics {entity: [{start: ms, mean: ...}]}, logbook [{entity_id, state, when, context_...}], history {entity: [{state, last_changed}]}, summaries {entity: {...}},
 energy {energy_sources: [...], ...}, resources [{id, url, type, _content?}], zones [{...}],
 hide [tool...] (left out of tools/list, like an older ha-mcp),
-traces {entity_id: [{run_id, timestamp, state, execution, trigger, detail: {...}}]} newest first.
+traces {entity_id: [{run_id, timestamp, state, execution, trigger, detail: {...}}]} newest first,
+system_log [{name, message, level, source, timestamp, exception, count, first_occurred}].
 """
 
 import hashlib
@@ -26,7 +27,7 @@ TOOLS = ["ha_search", "ha_config_get_automation", "ha_config_get_script", "ha_co
          "ha_config_get_dashboard", "ha_config_list_helpers", "ha_get_integration", "ha_get_overview",
          "ha_list_floors_areas", "ha_get_entity", "ha_get_device", "ha_call_service", "ha_config_get_label",
          "ha_get_app", "ha_get_state", "ha_get_history", "ha_manage_energy_prefs", "ha_config_list_dashboard_resources",
-         "ha_get_zone", "ha_get_automation_traces"]
+         "ha_get_zone", "ha_get_automation_traces", "ha_get_logs"]
 
 
 def chash(cfg) -> str:
@@ -114,6 +115,9 @@ def tool(name: str, a: dict, d: dict):
                 "resource_mode": "storage"}, None
     if name == "ha_get_zone":
         return {"success": True, "zones": d.get("zones", []), "count": len(d.get("zones", []))}, None
+    if name == "ha_get_logs" and a.get("source") == "system":
+        rows = d.get("system_log", [])
+        return {"entries": rows, "total_entries": len(rows), "returned_entries": len(rows)}, None
     if name == "ha_get_automation_traces":
         runs = d.get("traces", {}).get(a["automation_id"], [])
         if a.get("run_id"):

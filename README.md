@@ -263,6 +263,7 @@ pull it after changes (each session start reports when HA and the mirror differ)
 | `ha-wb mirror [--check] [kind \| automation.<id>]` | pull into the mirror, or report drift |
 | `ha-wb inventory` | regenerate the inventory |
 | `ha-wb trace automation.a [--max 10] [--run ID]` | last runs of an automation or script, one line each: trigger, the condition it stopped at, the actions that ran, errors; `--run` shows one run step by step |
+| `ha-wb logs [--since 24h] [--errors]` | HA's errors and warnings grouped by integration, with counts and the last and first time, one line per distinct message |
 | `ha-wb why cover.a [--start 24h]` | state changes with their cause from the logbook: automation and trigger, user, other entity, or none (the device itself) |
 | `ha-wb who cover.a ['light.*' …] [--conflicts]` | who triggers on, reads, sets, runs or shows it; entities set by more than one automation. From the mirror, no MCP call |
 | `ha-wb timeline` | time and sun triggers of all automations in order of the day. From the mirror |

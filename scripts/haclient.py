@@ -13,6 +13,7 @@ Command line, one line per result, much shorter than a chat tool call:
     python3 haclient.py history sensor.a [sensor.b ...] [--start 24h] [--end T] [--summary] [--max 200]
     python3 haclient.py why light.a [--start 24h] [--max 100]   changes with their cause (logbook)
     python3 haclient.py trace automation.a [--max 10] [--run ID]   last runs, one line each; one run in detail
+    python3 haclient.py logs [--since 24h] [--errors]   errors and warnings grouped by integration, with counts
     python3 haclient.py tools                    list the server's tools
 
 The server is configured where the agent has it, so its URL or token never lands in the project.
@@ -496,6 +497,42 @@ class Client:
         more = (r.get("total_available") or 0) - len(runs)
         return "\n".join(([f"({more} older runs left out: --max)"] if more > 0 else []) + lines)
 
+    def logs(self, start: str | None = None, errors_only: bool = False) -> str:
+        """HA's error and warning log (system_log, deduplicated with counts) grouped by integration: one header line
+        per integration, then one line per distinct message with its count, last and first time."""
+        r = self.call("ha_get_logs", source="system", limit=500)
+        entries = [e for e in r.get("entries") or [] if isinstance(e, dict)]
+        if errors_only:
+            entries = [e for e in entries if str(e.get("level")).upper() in ("ERROR", "CRITICAL")]
+        if start:
+            cut = since(start, dt.datetime.now(dt.timezone.utc)).timestamp()
+            entries = [e for e in entries if (e.get("timestamp") or 0) >= cut]
+        if not entries:
+            return "(no errors or warnings" + (f" since {start}" if start else "") + " in HA's system log)"
+        names = [log_integration(e) for e in entries]
+        custom = {x.removesuffix(" (custom)") for x in names if x.endswith(" (custom)")}
+        groups: dict[str, list[dict]] = {}
+        for name, e in zip(names, entries):  # one group per integration, custom if any entry says so
+            groups.setdefault(name + " (custom)" if name in custom else name, []).append(e)
+        severe = lambda es: sum(str(e.get("level")).upper() in ("ERROR", "CRITICAL") for e in es)  # noqa: E731
+        lines = []
+        for name, es in sorted(groups.items(), key=lambda kv: (-severe(kv[1]), -sum(e.get("count") or 1 for e in kv[1]))):
+            n_err, total = severe(es), sum(e.get("count") or 1 for e in es)
+            kinds = ", ".join(x for x in (f"{n_err} error{'s' * (n_err != 1)}" if n_err else "",
+                                          f"{len(es) - n_err} warning{'s' * (len(es) - n_err != 1)}" if len(es) > n_err else "") if x)
+            lines.append(f"{name}  {kinds}, {total}x")
+            for e in sorted(es, key=lambda e: -(e.get("timestamp") or 0)):
+                msg = e.get("message")
+                msg = " / ".join(msg) if isinstance(msg, list) else str(msg or "")
+                exc = [z.strip() for z in str(e.get("exception") or "").splitlines() if z.strip()]
+                if exc and exc[-1] not in msg:
+                    msg += f" | {exc[-1]}"
+                first, last = (log_time(e.get(k)) for k in ("first_occurred", "timestamp"))
+                lines.append(f"  {str(e.get('level', '?')).upper():<8}{e.get('count') or 1:>6}x  last {last}"
+                             + (f", first {first}" if first and first != last else "") + f"  {short(msg, 160)}")
+        lines.append("(system log: the last distinct errors and warnings since HA started)")
+        return "\n".join(lines)
+
     def _trace(self, eid: str, run_id: str) -> dict:
         return self.call("ha_get_automation_traces", automation_id=eid, run_id=run_id,
                          sections="trigger,conditions,actions,error")
@@ -673,6 +710,42 @@ def trace_detail(d: dict, cfg: dict) -> str:
     return "\n".join(lines)
 
 
+# HA's own messages that name the integration they are about, logged by a platform or helper.
+LOG_NAMES = [re.compile(r"^Updating ([a-z0-9_]+) [a-z_]+ took longer than the scheduled update interval"),
+             re.compile(r"\bfrom integration ([a-z0-9_]+)\b"),
+             re.compile(r"\bcustom integration '([a-z0-9_]+)'"),
+             re.compile(r"\bused from ([a-z0-9_]+)\. It will be removed")]
+
+
+def log_integration(e: dict) -> str:
+    """Integration a log entry comes from: the source file's folder, an integration the message names, else the
+    logger name."""
+    msg = e.get("message")
+    msg = " ".join(msg) if isinstance(msg, list) else str(msg or "")
+    if str(e.get("name", "")).startswith("homeassistant.") and "custom_components/" not in str(e.get("source")):
+        for rx in LOG_NAMES:
+            m = rx.search(msg)
+            if m:
+                return m.group(1) + (" (custom)" if "custom integration" in m.group(0) else "")
+    src = e.get("source")
+    src = src[0] if isinstance(src, list) and src else src if isinstance(src, str) else ""
+    m = re.search(r"(custom_components|components)/([a-z0-9_]+)/", src)
+    if m:
+        return m.group(2) + (" (custom)" if m.group(1) == "custom_components" else "")
+    name = str(e.get("name") or "?")
+    m = re.match(r"(homeassistant\.components|custom_components)\.([a-z0-9_]+)", name)
+    if m:
+        return m.group(2) + (" (custom)" if m.group(1) == "custom_components" else "")
+    return name.split(".", 1)[0] if not name.startswith("homeassistant.") else name.removeprefix("homeassistant.")
+
+
+def log_time(stamp) -> str:
+    if not isinstance(stamp, (int, float)):
+        return ""
+    t = dt.datetime.fromtimestamp(stamp)
+    return t.strftime("%H:%M" if t.date() == dt.date.today() else "%Y-%m-%d %H:%M")
+
+
 def since(value: str, now: dt.datetime) -> dt.datetime:
     """'30m' or '30min', '12h', '2d', '1w' before now, or an ISO time (local time if it has no offset).
     Same relative forms as `history` and `stats`, which hand them to ha-mcp."""
@@ -793,6 +866,9 @@ def main() -> None:
     tr.add_argument("entity", help="automation.<id> or script.<id>")
     tr.add_argument("--max", type=int, default=10, help="at most this many runs, the newest (default 10, HA keeps 5)")
     tr.add_argument("--run", help="this run step by step (run id from ha_get_automation_traces)")
+    lg = sub.add_parser("logs", help="errors and warnings grouped by integration, with counts")
+    lg.add_argument("--since", help="only entries that occurred since: 30m, 6h, 2d or an ISO time")
+    lg.add_argument("--errors", action="store_true", help="only errors, no warnings")
     sub.add_parser("tools", help="list tool names")
     a = ap.parse_args()
     hours = hour_set(a.hours) if getattr(a, "hours", None) else None
@@ -812,6 +888,8 @@ def main() -> None:
         print(c.history(a.entity, a.start, a.end, a.summary, a.max) or "(no changes)")
     elif a.cmd == "why":
         print(c.why(a.entity, a.start, a.end, a.max))
+    elif a.cmd == "logs":
+        print(c.logs(a.since, a.errors))
     elif a.cmd == "trace":
         print(c.trace(a.entity, a.max, a.run))
     else:

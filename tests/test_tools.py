@@ -621,6 +621,48 @@ def test_trace_one_line_per_run_and_one_run_in_detail(ha, project, monkeypatch):
     assert "no stored runs of automation.morning" in r.stdout
 
 
+def log_entry(name, level, msg, src, count, first, last, exception=""):
+    return {"name": name, "message": [msg] if isinstance(msg, str) else msg, "level": level, "source": [src, "1"],
+            "timestamp": last, "first_occurred": first, "count": count, "exception": exception}
+
+
+def test_logs_grouped_by_integration(ha, project, monkeypatch):
+    monkeypatch.setenv("TZ", "UTC")
+    data, url = ha
+    t = dt.datetime(2026, 1, 10, 8, 0, tzinfo=dt.timezone.utc).timestamp()
+    update(data, system_log=[
+        log_entry("homeassistant", "ERROR", "Error doing job: Exception in callback", "custom_components/acme/discovery.py",
+                  120, t - 7200, t, "Traceback (most recent call last):\n  File x\nUnicodeDecodeError: bad byte"),
+        log_entry("homeassistant.helpers.frame", "WARNING", "Detected that custom integration 'acme' calls a deprecated API",
+                  "helpers/frame.py", 1, t - 7200, t - 7200),
+        log_entry("homeassistant.components.mqtt.light.schema_json", "WARNING",
+                  "Invalid color mode 'hs' received for entity light.kitchen_counter", "components/mqtt/light/schema_json.py",
+                  40, t - 3600, t - 60),
+        log_entry("homeassistant.components.select", "WARNING",
+                  "Updating heatpump select took longer than the scheduled update interval 0:00:30",
+                  "helpers/entity_platform.py", 4, t - 3600, t - 3600),
+        log_entry("homeassistant.components.heatpump.coordinator", "ERROR", "Error fetching heatpump data: timeout",
+                  "components/heatpump/coordinator.py", 3, t - 3600, t - 1800),
+        log_entry("homeassistant.components.homekit", "WARNING", ["Cannot add sensor.a", "Cannot add sensor.b"],
+                  "components/homekit/__init__.py", 2, t - 7200, t - 7200)])
+    r = wb(project, url, "haclient.py", "logs")
+    assert r.returncode == 0, r.stderr
+    heads = [z for z in r.stdout.splitlines() if not z.startswith(" ")]
+    assert heads == ["acme (custom)  1 error, 1 warning, 121x", "heatpump  1 error, 1 warning, 7x",
+                     "mqtt  1 warning, 40x", "homekit  1 warning, 2x",
+                     "(system log: the last distinct errors and warnings since HA started)"]
+    out = " ".join(r.stdout.split())
+    assert "ERROR 120x last 2026-01-10 08:00, first 2026-01-10 06:00 Error doing job: Exception in callback | UnicodeDecodeError: bad byte" in out
+    assert "Cannot add sensor.a / Cannot add sensor.b" in out
+    r = wb(project, url, "haclient.py", "logs", "--errors")
+    assert "WARNING" not in r.stdout and "mqtt" not in r.stdout and "heatpump  1 error, 3x" in r.stdout
+    r = wb(project, url, "haclient.py", "logs", "--since", "2026-01-10T07:30:00+00:00")
+    assert [z for z in r.stdout.splitlines() if not z.startswith(" ")][:3] == [
+        "acme (custom)  1 error, 120x", "heatpump  1 error, 3x", "mqtt  1 warning, 40x"]
+    update(data, system_log=[])
+    assert "no errors or warnings" in wb(project, url, "haclient.py", "logs").stdout
+
+
 def test_relative_times_match_history_and_stats():
     """Regression: `why --start 40m` crashed, only `40min` was accepted, while history and stats take `40m`."""
     sys.path.insert(0, str(SCRIPTS))
