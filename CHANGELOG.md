@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `ha-wb outline <dashboard> [--view V] [--part P]`: views, sections and cards one line each with their path,
+  type, title and entities, from the mirror; `--part views.0.sections.1.cards.2` prints only that part as YAML.
+  An agent reads a large dashboard's structure (about a sixth of its size) and then only the card it needs.
 - `ha-wb trace <automation|script> [--max 10] [--run ID]`: the stored runs, one line each, with the trigger and
   the condition it stopped at, the actions that ran (choose branches resolved against the config), or the error.
   `--run` shows one run step by step. Replaces the large trace answers of `ha_get_automation_traces` in the chat.

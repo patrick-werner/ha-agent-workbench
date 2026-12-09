@@ -21,7 +21,7 @@ case "$cmd" in
   mirror)            need_uv mirror; exec uv run --quiet --script "$scripts/mirror.py" "$@" ;;
   inventory)         exec python3 "$scripts/inventory.py" "$@" ;;
   changes)           exec python3 "$scripts/changes.py" "$@" ;;
-  who|timeline|refs) need_uv "$cmd"; exec uv run --quiet --script "$scripts/mirror_query.py" "$cmd" "$@" ;;
+  who|timeline|refs|outline) need_uv "$cmd"; exec uv run --quiet --script "$scripts/mirror_query.py" "$cmd" "$@" ;;
   restore)           need_uv restore; exec uv run --quiet --script "$scripts/restore.py" "$@" ;;
   note)              exec python3 "$scripts/notes.py" "$@" ;;
   screenshot)        need_uv screenshot; exec uv run --quiet --script "$scripts/screenshot.py" "$@" ;;
@@ -50,6 +50,8 @@ ha-wb <command> [args]
   timeline                                time and sun triggers in order of the day
   refs                                    references to entities that no longer exist
                                           (renamed, deleted) or are disabled
+  outline DASHBOARD [--view V] [--part P] views, sections and cards one line each with their
+                                          path; --part prints one part as YAML
   why ENTITY... [--start 24h]             state changes with their cause (logbook)
   trace AUTOMATION|SCRIPT [--max 10] [--run ID]
                                           last runs, one line each: trigger, the condition it

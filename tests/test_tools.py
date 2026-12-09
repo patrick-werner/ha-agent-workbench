@@ -753,3 +753,46 @@ def test_refs_finds_missing_and_disabled_entities_only_where_ids_belong(project)
     for word in ("prose_only", "turn_on", "turn_off", "trigger.", "plan.png", "sensor.dew", "light.hall", "sensor.power"):
         assert word not in out, word
     assert "10 missing, 1 disabled" in out
+
+
+def test_outline_lists_cards_with_paths_and_prints_one_part(project):
+    query_project(project)
+    d = project / "ha" / "dashboards"
+    (d / "dashboard-home.yaml").write_text(yaml.safe_dump({"views": [
+        {"title": "Home", "path": "home", "type": "sections",
+         "badges": [{"type": "entity", "entity": "sun.sun"}],
+         "sections": [{"cards": [
+             {"type": "heading", "heading": "Living room"},
+             {"type": "tile", "entity": "cover.blind", "name": "Blind"},
+             {"type": "custom:bubble-card", "card_type": "pop-up", "hash": "#living",
+              "cards": [{"type": "custom:bubble-card", "card_type": "button", "entity": "light.hall",
+                         "name": "{{ states('sensor.power') }} W"}]},
+             {"type": "conditional", "conditions": [{"condition": "state", "entity": "binary_sensor.rain", "state": "on"}],
+              "card": {"type": "vertical-stack", "cards": [{"type": "markdown", "content": "It rains"}]}}]}]},
+        {"title": "Charts", "path": "charts",
+         "cards": [{"type": "custom:apexcharts-card", "header": {"title": "Power"},
+                    "series": [{"entity": "sensor.power", "type": "line"}]}]}]}))
+    (d / "map.yaml").write_text(yaml.safe_dump({"strategy": {"type": "map"}}))
+    r = mq(project, "outline", "dashboard-home")
+    assert r.returncode == 0, r.stderr
+    lines = [" ".join(z.split()) for z in r.stdout.splitlines()]
+    assert lines[:10] == [
+        "views.0 view \"Home\" /home sections",
+        "views.0.badges 1 badges sun.sun",
+        "views.0.sections.0 section \"Living room\"",
+        "views.0.sections.0.cards.0 heading \"Living room\"",
+        "views.0.sections.0.cards.1 tile \"Blind\" cover.blind",
+        "views.0.sections.0.cards.2 bubble-card pop-up \"#living\"",
+        "views.0.sections.0.cards.2.cards.0 bubble-card button \"(template)\" light.hall, sensor.power",
+        "views.0.sections.0.cards.3 conditional binary_sensor.rain",
+        "views.0.sections.0.cards.3.card vertical-stack",
+        "views.0.sections.0.cards.3.card.cards.0 markdown"]
+    assert "views.1.cards.0 apexcharts-card sensor.power" in lines  # series types are no cards
+    assert len([z for z in lines if z.startswith("views.1")]) == 2
+    r = mq(project, "outline", "dashboard-home", "--view", "charts")
+    assert "views.0" not in r.stdout and "views.1.cards.0" in r.stdout
+    r = mq(project, "outline", "dashboard-home", "--part", "views.0.sections.0.cards.1")
+    assert yaml.safe_load(r.stdout) == {"type": "tile", "entity": "cover.blind", "name": "Blind"}
+    assert "No part 'views.0.sections.5'" in mq(project, "outline", "dashboard-home", "--part", "views.0.sections.5").stderr
+    assert "strategy map" in mq(project, "outline", "map").stdout
+    assert "Dashboards: dashboard-home, home, map" in mq(project, "outline", "nope").stderr

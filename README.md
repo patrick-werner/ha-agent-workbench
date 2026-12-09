@@ -266,6 +266,7 @@ pull it after changes (each session start reports when HA and the mirror differ)
 | `ha-wb why cover.a [--start 24h]` | state changes with their cause from the logbook: automation and trigger, user, other entity, or none (the device itself) |
 | `ha-wb who cover.a ['light.*' …] [--conflicts]` | who triggers on, reads, sets, runs or shows it; entities set by more than one automation. From the mirror, no MCP call |
 | `ha-wb timeline` | time and sun triggers of all automations in order of the day. From the mirror |
+| `ha-wb outline dashboard-home [--view V] [--part P]` | views, sections and cards one line each with path, type, title and entities; `--part` prints one part as YAML. From the mirror |
 | `ha-wb refs` | references to entities that no longer exist (renamed, deleted) or are disabled, in automations, scripts, scenes, dashboards, helpers, energy preferences and YAML files. From the mirror and inventory |
 | `ha-wb changes [--since 7d]` | what changed in HA, one line per commit of the mirror with the objects touched |
 | `ha-wb restore automation.<id> [--list] [--at 2026-01-10 \| <commit>]` | earlier version from the mirror's git history, with diff and the call that writes it back; also `script.` and `scene.` |
