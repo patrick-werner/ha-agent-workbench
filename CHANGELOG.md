@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-09)
 
 - `ha-wb why <entity>`: state changes with their cause from HA's logbook (automation and trigger, user, other
   entity, or none: the device itself).
