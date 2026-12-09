@@ -143,16 +143,21 @@ What stdio costs:
 
 ### Dashboard screenshots (optional)
 
-`ha-wb screenshot` opens a dashboard in your installed Google Chrome and signs in with a long-lived access
-token. Create one in Home Assistant under your profile, tab *Security*, *Long-lived access tokens*. Then store
-it outside the folder:
+`ha-wb screenshot` opens a dashboard in headless Chrome and signs in with a long-lived access token. It uses
+your installed Google Chrome; without it, install Playwright's Chromium once with
+`uv run --with playwright playwright install chromium` (works on Linux too). Create the token in Home Assistant
+under your profile, tab *Security*, *Long-lived access tokens*. Then store it outside the folder, in one of
+these ways:
 
 ```sh
+# any system: an environment variable, or a file with the line HA_TOKEN=...
+export HA_TOKEN=...                    # or HA_TOKEN_FILE=/path/to/file
+
 # macOS keychain (asks for the token)
 security add-generic-password -s ha-workbench-token -a "$USER" -w
 
-# elsewhere: an environment variable, or a file with the line HA_TOKEN=...
-export HA_TOKEN=...            # or HA_TOKEN_FILE (a file), or HA_TOKEN_OP (a 1Password secret reference)
+# 1Password, if you use it
+export HA_TOKEN_OP=...                 # a secret reference, read with `op read`
 ```
 
 Set `ha_url` in `.ha-workbench.toml` if Home Assistant is not at `http://homeassistant.local:8123`.
@@ -274,7 +279,8 @@ Settings: [templates/ha-workbench.toml](templates/ha-workbench.toml). Recommende
 - [ha-mcp](https://github.com/homeassistant-ai/ha-mcp) connected over HTTP or stdio (`ha-wb` uses the same
   URL, or starts the same command). The official HA MCP server is not supported.
 - Python 3.11+ as `python3` (macOS ships 3.9; with it the hooks switch themselves off).
-- [uv](https://docs.astral.sh/uv/) for `ha-wb mirror`, `ha-wb restore` and `ha-wb screenshot`; Google Chrome for screenshots.
+- [uv](https://docs.astral.sh/uv/) for `ha-wb mirror`, `ha-wb restore` and `ha-wb screenshot`; for screenshots Google Chrome
+  or Playwright's Chromium.
 - macOS or Linux. The keychain lookup for the screenshot token is macOS only; elsewhere set `HA_TOKEN`.
 
 ## Codex notes
