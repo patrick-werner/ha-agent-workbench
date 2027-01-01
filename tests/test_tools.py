@@ -246,6 +246,74 @@ def test_inventory_reads_ha_mcp_9_4_formats(ha, project):
     assert "dev_new" in devices and "dev_old" in devices and "2 devices." in devices
 
 
+def test_inventory_area_from_registry_entry_with_ha_mcp_10(ha, project):
+    data, url = ha
+    update(data, entities=DATA["entities"] + [{"entity_id": "sensor.oven_power", "effective_area_id": "kitchen"}])
+    r = wb(project, url, "inventory.py")
+    assert r.returncode == 0, r.stderr
+    assert "sensor.oven_power" in (project / "inventory" / "entities" / "kitchen.md").read_text()
+
+
+def test_helper_mirror_is_the_same_with_ha_mcp_10(ha, project):
+    """ha-mcp 10 nests the registry entry; timestamps and ids in it must not reach mirror or inventory."""
+    data, url = ha
+    flat = {"id": "guests", "name": "Guests", "icon": "mdi:account", "entity_id": "input_boolean.guests", "original_name": "Guests"}
+    path = project / "ha" / "helpers" / "input_boolean.yaml"
+    update(data, helpers={"input_boolean": [flat]})
+    assert wb(project, url, "mirror.py", "helpers").returncode == 0
+    old = path.read_text()
+    nested = {k: flat[k] for k in ("id", "name", "icon")} | {
+        "entity": {"entity_id": "input_boolean.guests", "original_name": "Guests", "icon": None, "id": "abc", "modified_at": 1.5}}
+    update(data, helpers={"input_boolean": [nested]})
+    assert wb(project, url, "mirror.py", "helpers").returncode == 0
+    assert path.read_text() == old and "input_boolean.guests" in old
+    assert wb(project, url, "inventory.py").returncode == 0
+    inv = (project / "inventory" / "helpers.md").read_text()
+    assert "input_boolean.guests" in inv and "modified_at" not in inv
+
+
+def test_read_commands_work_in_strict_best_practice_mode(ha, project):
+    data, url = ha
+    update(data, strict=True, all_states=[st("light.porch", "unavailable", 48)])
+    r = wb(project, url, "inventory.py")
+    assert r.returncode == 0, r.stderr
+    assert "switch.old_plug" in (project / "inventory" / "entities.tsv").read_text()
+    r = wb(project, url, "haclient.py", "health")
+    assert r.returncode == 0 and "light.porch" in r.stdout, r.stdout + r.stderr
+
+
+def test_write_drops_only_the_parameters_a_tool_lacks(monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    import haclient
+
+    def client(accepts, key_ok="key"):
+        c, calls, keys = haclient.Client.__new__(haclient.Client), [], iter(["old", "key"])
+        state = {"key": "key" if key_ok == "key" else next(keys)}
+
+        def best_practice_key(refresh=False):
+            if refresh:
+                state["key"] = "key"
+            return state["key"]
+
+        def call(tool, **args):
+            calls.append(args)
+            extra = [k for k in ("MandatoryBPS", "BestPracticeKey") if k in args and k not in accepts]
+            if extra:
+                raise haclient.ToolError(f"`{extra[0]}`: unknown parameter. Valid parameters: data, {', '.join(accepts)}.")
+            if "BestPracticeKey" in accepts and args.get("BestPracticeKey") != "key":
+                raise haclient.ToolError("BPS_ACKNOWLEDGMENT_REQUIRED: pass BestPracticeKey")
+            return {"data": {"ok": True}}
+        c.call, c.best_practice_key = call, best_practice_key
+        return c, calls
+
+    c, calls = client(["BestPracticeKey"])  # like ha_call_service
+    assert c.write("t", data=1) == {"ok": True} and calls[-1] == {"data": 1, "BestPracticeKey": "key"}
+    c, calls = client([])  # like ha_set_entity
+    assert c.write("t", data=1) == {"ok": True} and calls[-1] == {"data": 1}
+    c, calls = client(["MandatoryBPS", "BestPracticeKey"], key_ok="stale")  # the key changed within the hour
+    assert c.write("t", data=1) == {"ok": True} and len(calls) == 2
+
+
 def test_no_area_name_option(ha, project):
     _, url = ha
     (project / ".ha-workbench.toml").write_text('no_area_name = "_ohne_area"\n')
@@ -691,6 +759,22 @@ def test_relative_times_match_history_and_stats():
     assert haclient.since("1w", now) == now - dt.timedelta(weeks=1)
     with pytest.raises(SystemExit, match="Cannot read time"):
         haclient.since("yesterday", now)
+
+
+def test_history_and_stats_send_minutes_not_months(monkeypatch):
+    """Regression: ha-mcp reads `20m` as 20 months, so `history --start 20m` paged through the whole recorder."""
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    import haclient
+    c, sent = haclient.Client.__new__(haclient.Client), []
+    c.call = lambda tool, **kw: sent.append(kw) or {"entities": []}
+    c.history(["sensor.a"], start="20m", end="5m")
+    c.history(["sensor.a"], start="20m", summary=True)
+    c.stats("sensor.a", start="20m", period="5minute")
+    now = dt.datetime.now(dt.timezone.utc)
+    for kw in sent:
+        assert dt.timedelta(minutes=19) < now - dt.datetime.fromisoformat(kw["start_time"]) < dt.timedelta(minutes=21)
+    assert now - dt.datetime.fromisoformat(sent[0]["end_time"]) < dt.timedelta(minutes=6)
+    assert haclient.absolute("2026-01-10T08:00") == "2026-01-10T08:00"
 
 
 def test_stats_and_history_to_csv(ha, project):

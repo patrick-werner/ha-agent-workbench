@@ -1,9 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.7.1 (2027-01-01)
 
 - `ha-wb inventory` works with ha-mcp 9.4: devices come with `id` instead of `device_id`, `name` is the default
   name next to `name_by_user`, and entity registry entries carry `hidden_by` instead of `hidden`. Older servers still work.
+- Works with ha-mcp 10: `ha-wb inventory` no longer asks the search for `area`, which the new server rejects, and
+  takes the area from the registry entry or the device. Storage helpers, now nested with their whole registry entry,
+  are mirrored in the same form as before, so the update causes no drift.
+- `Client.write()` drops only the best-practice parameter a tool does not know. Before, `ha_call_service` lost its
+  `BestPracticeKey` too and failed in strict mode.
+- `why`, `health`, `inventory` and the Bubble Card mirror work in strict best-practice mode, which now covers reads
+  through `ha_call_service` as well. Project scripts get the same with `Client().ws("get_states")["result"]`.
+- `ha-wb history` and `stats` with `--start 20m` mean minutes. ha-mcp reads `20m` as 20 months, so the command
+  paged through the whole recorder.
 - Demo GIF: opens with `ha-wb health` ("Is anything broken?"); no white line under shorter scenes.
 
 ## 0.7.0 (2026-12-09)

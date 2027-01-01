@@ -338,24 +338,42 @@ class Client:
         """Call a write tool that is gated by ha-mcp's strict best-practice mode; return its data.
 
         Passes BestPracticeKey and MandatoryBPS=False (otherwise every answer carries the whole skill text).
-        Tools without those parameters (e.g. ha_call_service) are called plainly.
+        A tool that lacks one of them is called with the other: ha_call_service knows only BestPracticeKey,
+        and other tools know neither.
         """
-        for refresh in (False, True):
-            args = dict(kw, MandatoryBPS=False)
-            key = self.best_practice_key(refresh)
-            if key:
-                args["BestPracticeKey"] = key
+        unknown: set[str] = set()
+        refreshed = False
+        while True:
+            args = {"MandatoryBPS": False, "BestPracticeKey": self.best_practice_key()}
+            args = {k: v for k, v in args.items() if v is not None and k not in unknown}
             try:
-                r = self.call(tool, **args)
+                r = self.call(tool, **kw, **args)
             except ToolError as e:
                 msg = str(e)
-                if "unknown parameter" in msg and ("MandatoryBPS" in msg or "BestPracticeKey" in msg):
-                    r = self.call(tool, **kw)
-                elif refresh or "BestPracticeKey" not in msg:
-                    raise
+                # The message also lists the valid parameters, so look only at the names it calls unknown
+                named = {k for k in args if re.search(rf"[`'\"]?{k}[`'\"]?: unknown parameter", msg)}
+                if named:
+                    unknown |= named
+                elif "BestPracticeKey" in args and "BestPracticeKey" in msg and not refreshed:
+                    refreshed = True
+                    self.best_practice_key(refresh=True)
                 else:
-                    continue
+                    raise
+                continue
             return r.get("data", r) if isinstance(r, dict) else r
+
+    def ws(self, command: str, **data) -> dict:
+        """Run a read-only WebSocket command through ha_call_service, e.g. ws("get_states")["result"].
+
+        With strict best-practice mode ha-mcp asks for the key here too, even though nothing is written.
+        """
+        try:
+            r = self.call("ha_call_service", ws_command=command, data=data)
+        except ToolError as e:
+            if "BestPracticeKey" not in str(e):
+                raise
+            return self.write("ha_call_service", ws_command=command, data=data)
+        return r.get("data") or r
 
     def state(self, *entity_ids: str, attrs: list[str] | None = None) -> str:
         """States as lines "entity: state", with attrs also "(key=value, ...)"."""
@@ -448,7 +466,7 @@ class Client:
     def stats_table(self, ids: list[str], kind: str = "mean", start: str = "7d", period: str = "day",
                     hours: set[int] | None = None) -> dict[dt.datetime, dict[str, float]]:
         """{period start: {entity: value}} for stats() and CSV export."""
-        r = self.call("ha_get_history", source="statistics", entity_ids=ids, start_time=start, period=period,
+        r = self.call("ha_get_history", source="statistics", entity_ids=ids, start_time=absolute(start), period=period,
                       statistic_types=[kind], limit=1000, fields=["entities"])
         r = r.get("data", r)
         table: dict[dt.datetime, dict[str, float]] = {}
@@ -467,7 +485,7 @@ class Client:
         now = dt.datetime.now(dt.timezone.utc)
         data = {"start_time": since(start, now).isoformat(), "end_time": (since(end, now) if end else now).isoformat(),
                 "entity_ids": list(entity_ids)}
-        r = self.call("ha_call_service", ws_command="logbook/get_events", data=data)
+        r = self.ws("logbook/get_events", **data)
         r = r.get("data", r) if isinstance(r, dict) else r
         r = r.get("result", r) if isinstance(r, dict) else r
         rows = sorted((x for x in r or [] if isinstance(x, dict) and x.get("entity_id") in entity_ids),
@@ -484,9 +502,9 @@ class Client:
 
     def history_rows(self, entity_ids: list[str], start: str = "24h", end: str | None = None) -> list[tuple[dt.datetime, str, str]]:
         """[(time, entity, state)] oldest first, repeated states dropped."""
-        kw: dict = {"start_time": start, "fields": ["entities"]}
+        kw: dict = {"start_time": absolute(start), "fields": ["entities"]}
         if end:
-            kw["end_time"] = end
+            kw["end_time"] = absolute(end)
         rows: list[tuple[dt.datetime, str, str]] = []
         for eid in entity_ids:
             offset, last = 0, None
@@ -513,9 +531,9 @@ class Client:
         summary: one line per entity with the number of changes and the time spent in each state.
         max_lines: keep the newest lines and say how many were left out.
         """
-        kw: dict = {"start_time": start, "fields": ["entities"]}
+        kw: dict = {"start_time": absolute(start), "fields": ["entities"]}
         if end:
-            kw["end_time"] = end
+            kw["end_time"] = absolute(end)
         if summary:
             r = self.call("ha_get_history", entity_ids=list(entity_ids), summary=True, limit=50, **kw)
             r = r.get("data", r)
@@ -605,7 +623,7 @@ class Client:
         cfg = wbconfig.load(required=False)
         hours = hours if hours is not None else (cfg.health_hours if cfg else 6)
         battery = battery if battery is not None else (cfg.health_battery if cfg else 20)
-        r = self.call("ha_call_service", ws_command="get_states", data={})
+        r = self.ws("get_states")
         r = r.get("data", r) if isinstance(r, dict) else r
         states = [s for s in (r.get("result", r) if isinstance(r, dict) else r) or [] if isinstance(s, dict)]
         inv: dict[str, dict] = {}
@@ -958,8 +976,7 @@ def log_time(stamp) -> str:
 
 
 def since(value: str, now: dt.datetime) -> dt.datetime:
-    """'30m' or '30min', '12h', '2d', '1w' before now, or an ISO time (local time if it has no offset).
-    Same relative forms as `history` and `stats`, which hand them to ha-mcp."""
+    """'30m' or '30min', '12h', '2d', '1w' before now, or an ISO time (local time if it has no offset)."""
     m = re.fullmatch(r"\s*(\d+)\s*(m|min|h|d|w)\s*", value, re.IGNORECASE)
     if m:
         n, unit = int(m.group(1)), m.group(2).lower()
@@ -969,6 +986,13 @@ def since(value: str, now: dt.datetime) -> dt.datetime:
     except ValueError:
         raise SystemExit(f"Cannot read time {value!r}: use 30m, 6h, 2d, 1w or an ISO time like 2026-01-10T08:00")
     return t if t.tzinfo else t.astimezone()
+
+
+def absolute(value: str) -> str:
+    """A relative time as ISO time for ha-mcp, which reads '30m' as 30 months. Anything else is passed on."""
+    if re.fullmatch(r"\s*\d+\s*(m|min|h|d|w)\s*", value, re.IGNORECASE):
+        return since(value, dt.datetime.now(dt.timezone.utc)).isoformat()
+    return value
 
 
 def cause(x: dict) -> str:
@@ -1033,6 +1057,23 @@ FLOW_HELPER_DOMAINS = {
     "trend", "random", "filter", "tod", "generic_thermostat", "switch_as_x", "generic_hygrostat",
     "history_stats", "mold_indicator",
 }
+
+
+def storage_helpers(c: "Client", helper_type: str) -> list[dict]:
+    """Helpers of one storage type as flat rows.
+
+    ha-mcp 10 nests the whole entity registry entry under "entity". Only the two fields that older servers sent
+    are taken from it: the rest (timestamps, internal ids) would show up as changes in every mirror.
+    """
+    rows = []
+    for h in paginate(c, "ha_config_list_helpers", "helpers", helper_type=helper_type):
+        h = dict(h)
+        ent = h.pop("entity", None)
+        for k in ("entity_id", "original_name"):
+            if isinstance(ent, dict) and ent.get(k) is not None:
+                h.setdefault(k, ent[k])
+        rows.append(h)
+    return rows
 
 
 def paginate(c: "Client", tool: str, key: str, limit: int = 200, **args) -> list[dict]:

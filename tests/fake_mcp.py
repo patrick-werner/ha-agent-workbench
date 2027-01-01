@@ -6,6 +6,7 @@
 
 data.json keys: automations {id: config}, scripts {id: config}, dashboards {url_path: config},
 helpers {type: [items]}, entities [{entity_id, ...}], areas [...], devices [...], states {...},
+strict true (ha_call_service wants the best-practice key),
 fail {tool: "error text"}  (that tool answers with isError), empty [domain...] (ha_search returns nothing),
 statistics {entity: [{start: ms, mean: ...}]}, logbook [{entity_id, state, when, context_...}], history {entity: [{state, last_changed}]}, summaries {entity: {...}},
 energy {energy_sources: [...], ...}, resources [{id, url, type, _content?}], zones [{...}],
@@ -40,11 +41,19 @@ def chash(cfg) -> str:
 def tool(name: str, a: dict, d: dict):
     if name in d.get("fail", {}):
         return None, d["fail"][name]
+    if name == "ha_get_skill_guide":
+        return {"content": "Acknowledgment key (pass as BestPracticeKey): fake-key\n# Skill"}, None
+    if name == "ha_call_service" and d.get("strict") and a.get("BestPracticeKey") != "fake-key":
+        return None, "BPS_ACKNOWLEDGMENT_REQUIRED: pass the key as the BestPracticeKey argument"
+    if name == "ha_call_service" and "MandatoryBPS" in a:
+        return None, "`MandatoryBPS`: unknown parameter. Valid parameters: domain, data, ws_command, BestPracticeKey."
     ents = d.get("entities", [])
     if name == "ha_search":
         dom = a.get("domain_filter")
         if dom in d.get("empty", []):
             return {"entities": [], "entity_has_more": False}, None
+        if "area" in a.get("result_fields", []):  # since ha-mcp 10
+            return None, "VALIDATION_INVALID_PARAMETER: ha_mcp_tools/search: value must be one of ['area_id', ...]"
         rows = [e for e in ents if e["entity_id"].startswith(dom + ".")]
         rows += [{"entity_id": f"automation.{k}"} for k in d.get("automations", {}) if dom == "automation"]
         rows += [{"entity_id": f"script.{k}"} for k in d.get("scripts", {}) if dom == "script"]
@@ -81,7 +90,7 @@ def tool(name: str, a: dict, d: dict):
         return {"entity_entries": [{"entity_id": e["entity_id"], "platform": e.get("platform", "demo"),
                                     "area_id": e.get("area_id"), "device_class": e.get("device_class"),
                                     "device_id": e.get("device_id"), "unique_id": e["entity_id"],
-                                    **({"hidden_by": e["hidden_by"]} if "hidden_by" in e else {})}
+                                    **{k: e[k] for k in ("hidden_by", "effective_area_id") if k in e}}
                                    for e in ents if e["entity_id"] in a["entity_id"]]}, None
     if name == "ha_get_device":
         return {"devices": d.get("devices", []), "has_more": False}, None

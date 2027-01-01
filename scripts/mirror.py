@@ -35,7 +35,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).parent))
 import wbconfig  # noqa: E402
-from haclient import FLOW_HELPER_DOMAINS, STORAGE_HELPERS, Client, ToolError, paginate  # noqa: E402
+from haclient import FLOW_HELPER_DOMAINS, STORAGE_HELPERS, Client, ToolError, paginate, storage_helpers  # noqa: E402
 
 KINDS = ["automations", "scripts", "scenes", "dashboards", "helpers", "energy", "resources", "yaml", "zones", "bubble"]
 # ha-mcp tools a kind needs; without them the kind is skipped with a note (older ha-mcp, disabled feature).
@@ -158,7 +158,7 @@ def collect(c: Client, kind: str, cfg: wbconfig.Config) -> dict[str, str]:
     elif kind == "helpers":
         for t in STORAGE_HELPERS:
             try:
-                items = paginate(c, "ha_config_list_helpers", "helpers", helper_type=t)
+                items = storage_helpers(c, t)
             except ToolError:
                 continue
             if items:
@@ -194,7 +194,7 @@ def collect(c: Client, kind: str, cfg: wbconfig.Config) -> dict[str, str]:
             files["zones/zones.yaml"] = render(zones, {}, sort_keys=True)
     elif kind == "bubble":
         try:
-            r = c.call("ha_call_service", ws_command="bubble_card_tools/read_all_modules", data={})
+            r = c.ws("bubble_card_tools/read_all_modules")
         except ToolError as e:
             print(f"  note: Bubble Card Tools not reachable ({str(e)[:100]})")
             return files
